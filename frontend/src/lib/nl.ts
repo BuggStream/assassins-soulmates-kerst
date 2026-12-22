@@ -158,7 +158,8 @@ export const nl = {
 		swapTitle: 'Missie omruilen',
 		swapHint:
 			'Is een missie echt onhaalbaar? Vul de code van de kaart in. Je krijgt de code van een reservekaart die bij hetzelfde doelwit past.',
-		spares: (n: number) => `Nog ${count(n, 'reservekaart', 'reservekaarten')} over.`,
+		spares: (n: number) =>
+			`Nog ${count(n, 'reservekaart', 'reservekaarten')} over, maar niet elke reservekaart past bij elk doelwit.`,
 		code: 'Code van de oude kaart',
 		swapSubmit: 'Omruilen',
 		swapConfirm: (code: string) => `Kaart ${code} omruilen? Dit kan niet ongedaan worden gemaakt.`,
@@ -246,7 +247,7 @@ export const nl = {
 		mission_empty: 'Schrijf eerst een missie.',
 		mission_too_long: 'Deze missie is te lang (maximaal 280 tekens).',
 		mission_changed:
-			'Iemand anders heeft deze missie intussen gewijzigd. Annuleer en bewerk de nieuwe versie.',
+			'Iemand anders heeft deze missie intussen gewijzigd. Bekijk eerst de nieuwe versie in de lijst. Was je aan het bewerken? Annuleer dan eerst.',
 		mission_about_self: 'Je kunt geen missie over jezelf schrijven.',
 		moderator_saw_mission:
 			'Deze speler is moderator en kon de missie al lezen. Schrijf een nieuwe missie over deze speler.',

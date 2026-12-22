@@ -8,6 +8,8 @@ export class ApiError extends Error {
 }
 
 async function request(method: string, path: string, token?: string, body?: unknown) {
+	// A damaged link can hold characters that `fetch` refuses to send.
+	if (token && !/^[0-9a-f]+$/.test(token)) throw new ApiError('invalid_link');
 	let response: Response;
 	try {
 		response = await fetch(`/api${path}`, {
@@ -67,7 +69,8 @@ export function gameApi(token: string) {
 		/** `seen` is the mission as it was when the edit began; the server refuses if it changed. */
 		updateMission: (id: number, mission: MissionInput, seen: MissionInput) =>
 			send('PATCH', `/missions/${id}`, { ...mission, seen }),
-		deleteMission: (id: number) => send('DELETE', `/missions/${id}`),
+		/** Like `updateMission`, refused if the mission is no longer as in `seen`. */
+		deleteMission: (id: number, seen: MissionInput) => send('DELETE', `/missions/${id}`, seen),
 		start: () => send('POST', '/game/start'),
 		reopen: (confirmName: string) => send('POST', '/game/reopen', { confirmName }),
 		eliminate: (victimId: number, killerId: number | null) =>

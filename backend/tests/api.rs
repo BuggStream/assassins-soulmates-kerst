@@ -92,6 +92,10 @@ impl TestApp {
         self.call(Method::DELETE, path, token, Value::Null).await
     }
 
+    async fn delete_mission(&self, path: &str, token: &str, seen: Value) -> Reply {
+        self.call(Method::DELETE, path, token, seen).await
+    }
+
     async fn view(&self, token: &str) -> Value {
         self.get("/game", token).await.ok().json()
     }
@@ -235,13 +239,13 @@ async fn a_hidden_mission_behaves_like_a_missing_one() {
         let path = format!("/missions/{id}");
         // Even someone who guesses the text learns nothing.
         let seen = json!({ "text": "GEHEIM-ANNA", "targetId": game.id("Anna").await });
-        let body = json!({ "text": "x", "targetId": null, "seen": seen });
+        let body = json!({ "text": "x", "targetId": null, "seen": seen.clone() });
         game.app
             .patch(&path, &game.anna, body)
             .await
             .fails(StatusCode::NOT_FOUND, "not_found");
         game.app
-            .delete(&path, &game.anna)
+            .delete_mission(&path, &game.anna, seen)
             .await
             .fails(StatusCode::NOT_FOUND, "not_found");
     }
@@ -251,7 +255,8 @@ async fn a_hidden_mission_behaves_like_a_missing_one() {
     let seen = json!({ "text": "GEHEIM-ANNA", "targetId": anna });
     let body = json!({ "text": "beter", "targetId": anna, "seen": seen });
     game.app.patch(&path, &game.bram, body).await.ok();
-    game.app.delete(&path, &game.bram).await.ok();
+    let seen = json!({ "text": "beter", "targetId": anna });
+    game.app.delete_mission(&path, &game.bram, seen).await.ok();
 }
 
 #[tokio::test]
@@ -283,7 +288,7 @@ async fn a_mission_cannot_become_a_secret_its_target_already_saw() {
 }
 
 #[tokio::test]
-async fn an_edit_never_overwrites_a_newer_one() {
+async fn an_edit_or_removal_never_discards_a_newer_version() {
     let game = Game::new().await;
     let cees = game.id("Cees").await;
     game.app.add_mission(&game.anna, "eerst", None).await;
@@ -296,7 +301,11 @@ async fn an_edit_never_overwrites_a_newer_one() {
     let body = edit("eerst", Some(cees), first.clone());
     game.app.patch(&path, &game.bram, body).await.ok();
     game.app
-        .patch(&path, &game.anna, edit("nieuw", None, first))
+        .patch(&path, &game.anna, edit("nieuw", None, first.clone()))
+        .await
+        .fails(StatusCode::CONFLICT, "mission_changed");
+    game.app
+        .delete_mission(&path, &game.anna, first)
         .await
         .fails(StatusCode::CONFLICT, "mission_changed");
     let mission = game.app.view(&game.anna).await["missions"][0].clone();
@@ -306,6 +315,8 @@ async fn an_edit_never_overwrites_a_newer_one() {
     let seen = json!({ "text": "eerst", "targetId": cees });
     let body = edit("nieuw", None, seen);
     game.app.patch(&path, &game.anna, body).await.ok();
+    let seen = json!({ "text": "nieuw", "targetId": null });
+    game.app.delete_mission(&path, &game.anna, seen).await.ok();
 }
 
 #[tokio::test]
@@ -388,7 +399,13 @@ async fn games_are_separate() {
     let mission = game.app.view(&game.anna).await["missions"][0]["id"].clone();
     for reply in [
         game.app.delete(&format!("/players/{cees}"), eva).await,
-        game.app.delete(&format!("/missions/{mission}"), eva).await,
+        game.app
+            .delete_mission(
+                &format!("/missions/{mission}"),
+                eva,
+                json!({ "text": "x", "targetId": null }),
+            )
+            .await,
     ] {
         reply.fails(StatusCode::NOT_FOUND, "not_found");
     }
@@ -572,7 +589,12 @@ async fn reopening_needs_the_organiser_and_the_game_name() {
     reopen(&game.anna, "Pasen")
         .await
         .fails(StatusCode::UNPROCESSABLE_ENTITY, "wrong_confirmation");
-    reopen(&game.anna, "kerst 2026 ").await.ok();
+    // Phones type curly quotes, which look the same.
+    game.app
+        .patch("/game", &game.anna, json!({ "name": "Oma's \"Kerst\"" }))
+        .await
+        .ok();
+    reopen(&game.anna, "oma’s “kerst” ").await.ok();
 
     let view = game.app.view(&game.anna).await;
     assert_eq!(view["status"], "setup");

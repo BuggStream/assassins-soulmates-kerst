@@ -45,9 +45,9 @@
 		return message;
 	}
 
-	async function remove(id: number) {
+	async function remove({ id, text, targetId }: Mission) {
 		if (!(await ask(nl.missions.confirmRemove, nl.remove))) return;
-		error = await run(() => api.deleteMission(id));
+		error = await run(() => api.deleteMission(id, { text, targetId }));
 	}
 </script>
 
@@ -90,7 +90,7 @@
 						</span>
 						<span>
 							<button class="quiet" onclick={() => (editingId = mission.id)}>{nl.edit}</button>
-							<button class="quiet" onclick={() => remove(mission.id)}>{nl.remove}</button>
+							<button class="quiet" onclick={() => remove(mission)}>{nl.remove}</button>
 						</span>
 					</div>
 				{/if}

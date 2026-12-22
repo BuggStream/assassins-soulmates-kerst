@@ -136,6 +136,14 @@ pub struct Reopen {
     confirm_name: String,
 }
 
+/// Ignores case, and the curly quotes that phones make of straight ones.
+fn comparable(name: &str) -> String {
+    name.trim()
+        .to_lowercase()
+        .replace(['‘', '’'], "'")
+        .replace(['“', '”', '„'], "\"")
+}
+
 /// Undoes the draft. All codes and eliminations are discarded and setup is
 /// unlocked again.
 pub async fn reopen(
@@ -151,7 +159,7 @@ pub async fn reopen(
         .bind(viewer.game_id)
         .fetch_one(&mut *tx)
         .await?;
-    if name.to_lowercase() != body.confirm_name.trim().to_lowercase() {
+    if comparable(&name) != comparable(&body.confirm_name) {
         return Err(ApiError::invalid("wrong_confirmation"));
     }
     for statement in [

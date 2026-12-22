@@ -119,18 +119,25 @@ pub async fn update(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Takes the mission as the moderator saw it, like [`MissionUpdate::seen`].
 pub async fn delete(
     State(state): State<AppState>,
     viewer: Viewer,
     Path(id): Path<i64>,
+    Json(seen): Json<MissionBody>,
 ) -> ApiResult<StatusCode> {
     let mut tx = state.db.begin().await?;
     require_setup(&mut tx, viewer.game_id).await?;
     find_visible_mission(&mut tx, &viewer, id).await?;
-    sqlx::query("DELETE FROM missions WHERE id = ?")
+    let deleted = sqlx::query("DELETE FROM missions WHERE id = ? AND text = ? AND target_id IS ?")
         .bind(id)
+        .bind(seen.text)
+        .bind(seen.target_id)
         .execute(&mut *tx)
         .await?;
+    if deleted.rows_affected() == 0 {
+        return Err(ApiError::conflict("mission_changed"));
+    }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
