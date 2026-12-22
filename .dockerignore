@@ -1,0 +1,14 @@
+*
+!backend/Cargo.toml
+!backend/Cargo.lock
+!backend/build.rs
+!backend/migrations
+!backend/templates
+!backend/fonts
+!backend/src
+!frontend
+frontend/node_modules
+frontend/.svelte-kit
+frontend/build
+**/.env
+**/.env.*

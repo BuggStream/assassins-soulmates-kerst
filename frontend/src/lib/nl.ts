@@ -1,0 +1,272 @@
+/** All Dutch text in the app. The text on the cards is in backend/templates/cards.typ. */
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const list = (names: string[]) => new Intl.ListFormat('nl', { type: 'conjunction' }).format(names);
+
+export const nl = {
+	brand: 'Assassins & Soulmates: Kerst editie',
+	stamp: 'Topgeheim',
+	loading: 'Dossier wordt geopend…',
+	save: 'Opslaan',
+	cancel: 'Annuleren',
+	proceed: 'Doorgaan',
+	close: 'Sluiten',
+	edit: 'Bewerken',
+	remove: 'Verwijderen',
+	undo: 'Ongedaan maken',
+	copyLink: 'Link kopiëren',
+	copied: 'Gekopieerd',
+	copyManually: 'Kopieer deze link:',
+	renameGame: 'Naam wijzigen',
+
+	home: {
+		title: 'Nieuw spel',
+		intro:
+			'Iedereen krijgt een geheime missie en een doelwit. Lukt het om je doelwit de missie te laten uitvoeren zonder dat die het doorheeft? Dan ligt je doelwit eruit en neem jij de volgende missie over. Wie als laatste overblijft, wint.',
+		gameName: 'Naam van het spel',
+		gameNameHint: 'Bijvoorbeeld: Kerst bij oma',
+		yourName: 'Jouw naam',
+		yourNameHint: 'Jij wordt organisator, moderator en speler.',
+		password: 'Wachtwoord',
+		passwordHint: 'Alleen nodig om een nieuw spel te maken.',
+		submit: 'Spel maken'
+	},
+
+	badLink: {
+		title: 'Deze link werkt niet',
+		text: 'Misschien is de link niet volledig gekopieerd, of ben je geen moderator meer. Vraag de organisator om een nieuwe link.'
+	},
+	retry: 'Opnieuw proberen',
+
+	greeting: (name: string, isOrganiser: boolean) =>
+		`Je bent ingelogd als ${name}, ${isOrganiser ? 'organisator' : 'moderator'}.`,
+	tabs: {
+		players: 'Spelers',
+		missions: 'Missies',
+		start: 'Starten',
+		play: 'Spel',
+		cards: 'Kaarten',
+		manage: 'Beheer'
+	},
+	tabsLabel: 'Onderdelen',
+
+	players: {
+		title: (n: number) => count(n, 'speler', 'spelers'),
+		saveYourLink:
+			'Bewaar je eigen link goed. Dat is de enige manier om terug te komen in dit spel.',
+		shareHint:
+			'Vink aan wie moderator is en stuur die persoon de eigen link. Deel een link nooit met iemand anders: wie hem opent, kan bijna alle missies lezen.',
+		readOnly: 'Alleen de organisator kan spelers toevoegen of wijzigen.',
+		locked: 'Het spel is gestart, dus de spelers staan vast.',
+		newName: 'Naam van de speler',
+		add: 'Toevoegen',
+		importTitle: 'Meerdere spelers tegelijk toevoegen',
+		importLabel: 'Namen, gescheiden door komma’s',
+		importPlaceholder: 'Anna, Bram, Cees, Daan',
+		importHint:
+			'Elke naam op een eigen regel mag ook. Namen die al in de lijst staan, worden overgeslagen.',
+		importTooLong: (names: string[]) => `Te lang (maximaal 40 tekens): ${list(names)}`,
+		importSubmit: (n: number) => (n === 0 ? 'Toevoegen' : `${count(n, 'naam', 'namen')} toevoegen`),
+		importResult: (added: number, skipped: string[]) =>
+			`${count(added, 'speler', 'spelers')} toegevoegd.` +
+			(skipped.length > 0 ? ` Overgeslagen, want dubbel: ${list(skipped)}.` : ''),
+		moderator: 'Moderator',
+		organiser: 'Organisator',
+		you: 'jij',
+		rename: 'Naam wijzigen',
+		shareLink: 'Link delen',
+		shareText: (name: string, game: string) =>
+			`Hoi ${name}, jij bent moderator van "${game}". Via deze geheime link kun je missies toevoegen. Niet doorsturen!`,
+		confirmRemove: (name: string) =>
+			`${name} verwijderen? De missies over ${name} worden ook verwijderd.`,
+		confirmRevoke: (name: string) =>
+			`${name} is dan geen moderator meer en de link werkt niet meer. Doorgaan?`
+	},
+
+	missions: {
+		add: 'Missie toevoegen',
+		about: 'Voor welk doelwit?',
+		general: 'Algemeen (past bij iedereen)',
+		text: 'Wat moet het doelwit doen?',
+		placeholder: 'Laat je doelwit een pantoffel in de oven leggen',
+		textHint: 'Schrijf het op voor de speler die de missie uitvoert.',
+		left: (n: number) => `nog ${count(n, 'teken', 'tekens')}`,
+		moderatorsHint:
+			'Een bestaande missie kun je niet aan een moderator koppelen, want die kon hem al lezen.',
+		hidden: (n: number) =>
+			n === 0
+				? 'Er zijn nog geen geheime missies over jou.'
+				: n === 1
+					? 'Er is 1 geheime missie over jou. Die krijg je niet te zien.'
+					: `Er zijn ${n} geheime missies over jou. Die krijg je niet te zien.`,
+		title: (n: number) => count(n, 'missie', 'missies'),
+		filter: 'Toon',
+		all: 'Alle missies',
+		onlyGeneral: 'Alleen algemene missies',
+		aboutPlayer: (name: string) => `Over ${name}`,
+		generalLabel: 'Algemeen',
+		by: (name: string) => `door ${name}`,
+		empty: 'Hier staan nog geen missies.',
+		confirmRemove: 'Deze missie verwijderen?'
+	},
+
+	start: {
+		title: 'Klaar voor de start?',
+		players: (have: number, need: number) => `Minstens ${need} spelers (nu ${have})`,
+		moderators: 'Over elke moderator is een eigen missie geschreven',
+		moderatorsMissing: (names: string[]) =>
+			`Nog geen missie over ${list(names)}. Een andere moderator moet die schrijven.`,
+		needSecondModerator:
+			'Wijs eerst een tweede moderator aan: niemand schrijft een missie over zichzelf.',
+		general: 'Genoeg algemene missies voor de overige spelers',
+		generalCount: (have: number, need: number) => `${have} geschreven, ${need} nodig`,
+		sparesHint:
+			'Schrijf liever wat extra missies. Die worden ook geprint, als reserve voor missies die onhaalbaar blijken.',
+		explanation:
+			'Bij de start worden de doelwitten en missies geloot. Daarna kun je geen spelers of missies meer aanpassen en zijn de missies hier niet meer te lezen.',
+		submit: 'Spel starten en loten',
+		confirmSubmit: 'Spel starten',
+		confirm: 'Spel starten? Daarna staan de spelers en missies vast.',
+		done: 'klaar',
+		todo: 'nog niet klaar'
+	},
+
+	play: {
+		outTitle: 'Uitschakeling melden',
+		victim: 'Wie is uitgeschakeld?',
+		killer: 'Door wie?',
+		choose: 'Kies een speler',
+		nobody: 'Niemand, deze speler stopt ermee',
+		killersOut: 'Zelf inmiddels uitgeschakeld',
+		outSubmit: 'Melden',
+		outConfirm: (victim: string, killer?: string) =>
+			killer
+				? `${victim} is uitgeschakeld door ${killer}. Klopt dat?`
+				: `${victim} stopt met het spel. Klopt dat?`,
+		outDone: (victim: string, killer: string) =>
+			`Genoteerd. ${killer} neemt de kaart van ${victim} over.`,
+		outDoneLate: (victim: string, killer: string) =>
+			`Genoteerd. ${killer} was zelf al uit het spel, maar krijgt de uitschakeling van ${victim} erbij. Kijk bij Kaarten wie nu welke kaart heeft.`,
+		stopDone: (victim: string, code: string) =>
+			`Genoteerd. De kaart van ${victim} (${code}) gaat naar de speler die op ${victim} jaagde. Kijk bij Kaarten wie nu code ${code} heeft.`,
+		outList: (n: number) => count(n, 'speler uitgeschakeld', 'spelers uitgeschakeld'),
+		nobodyOut: 'Iedereen doet nog mee.',
+		by: (name: string) => `door ${name}`,
+		stopped: 'gestopt',
+		undoConfirm: (name: string) => `${name} doet dan weer mee. Doorgaan?`,
+
+		swapTitle: 'Missie omruilen',
+		swapHint:
+			'Is een missie echt onhaalbaar? Vul de code van de kaart in. Je krijgt de code van een reservekaart die bij hetzelfde doelwit past.',
+		spares: (n: number) =>
+			`Nog ${count(n, 'reservekaart', 'reservekaarten')} over, maar niet elke reservekaart past bij elk doelwit.`,
+		code: 'Code van de oude kaart',
+		swapSubmit: 'Omruilen',
+		swapConfirm: (code: string) => `Kaart ${code} omruilen? Dit kan niet ongedaan worden gemaakt.`,
+		swapResult: (oldCode: string) => `Vervang kaart ${oldCode} door`,
+		swapNext:
+			'Geef de envelop met deze code aan de speler. Staat er geen doelwit op de nieuwe kaart? Laat de speler dan eerst de naam overnemen en neem daarna de oude kaart in.',
+
+		dashboardTitle: 'Scorebord',
+		dashboardHint:
+			'Zet het scorebord op een tv of tablet. Er staan geen geheimen op, dus deze link mag iedereen hebben.',
+		dashboardOpen: 'Scorebord openen'
+	},
+
+	cards: {
+		codesTitle: 'Wie heeft welke kaart?',
+		codesHint:
+			'Deel bij de start de enveloppen uit volgens deze lijst. Na elke gemelde uitschakeling zie je hier wie welke kaart heeft.',
+		replacedBy: 'vervangen door',
+		printTitle: 'Kaarten printen',
+		printWarning:
+			'Pas op: in de pdf staan alle missies en doelwitten. Laat iemand die niet meespeelt de kaarten printen en knippen.',
+		printHow:
+			'Print op A4, dubbelzijdig, omslaan langs de lange zijde, op 100% (ware grootte). Maak eerst een testprint van één vel. Schrijf de code van elke kaart op een envelop en bewaar de overige kaarten als reserve.',
+		download: 'Pdf downloaden',
+		downloadSubmit: 'Downloaden',
+		downloadConfirm: 'De pdf bevat alle missies en doelwitten. Toch downloaden?',
+		fileName: 'missiekaarten.pdf'
+	},
+
+	manage: {
+		copyTitle: 'Nieuw spel op basis van dit spel',
+		copyHint:
+			'Maak een kopie met dezelfde spelers, moderators en missies. In de kopie kun je alles weer aanpassen en opnieuw loten. Dit spel blijft gewoon bestaan.',
+		copyLinks: 'De kopie heeft nieuwe links, ook voor jou. Bewaar die van jou meteen.',
+		copyName: 'Naam van het nieuwe spel',
+		copySubmit: 'Kopie maken',
+		reopenTitle: 'Loting ongedaan maken',
+		reopenWarning:
+			'Hiermee kun je spelers en missies in dit spel weer aanpassen. Alle codes en gemelde uitschakelingen vervallen, en al geprinte kaarten zijn niet meer geldig.',
+		reopenConfirm: (name: string) => `Typ "${name}" om te bevestigen`,
+		reopenSubmit: 'Loting ongedaan maken'
+	},
+
+	dashboard: {
+		title: 'Scorebord',
+		waiting: 'Het spel begint binnenkort. Vertrouw niemand.',
+		leaderboard: 'Topagenten',
+		noKills: 'Nog niemand is uitgeschakeld. Verdacht rustig…',
+		kills: (n: number) => count(n, 'uitschakeling', 'uitschakelingen'),
+		living: (n: number) => `Nog in het spel (${n})`,
+		out: (n: number) => `Uitgeschakeld (${n})`,
+		nobodyOut: 'Nog niemand',
+		stopped: 'gestopt',
+		rulesTitle: 'Zo werkt het',
+		rules: [
+			'Op je kaart staan een geheime missie en je doelwit.',
+			'Laat je doelwit de missie uitvoeren zonder dat die het doorheeft.',
+			'Gelukt? Dan ligt je doelwit eruit en krijg jij die kaart, met je volgende missie en doelwit.',
+			'Meld elke uitschakeling bij een moderator.',
+			'Is je missie echt onhaalbaar? Vraag een moderator om een andere.',
+			'Wie als laatste overblijft, wint.',
+			'Is de tijd om? Dan wint wie de meeste doelwitten heeft uitgeschakeld.'
+		],
+		winner: (name: string) => `${name} wint!`,
+		winnerHint: 'De laatste agent die overblijft.',
+		stale: (time: string) => `Geen verbinding. Stand van ${time}.`,
+		badLink: 'Dit scorebord bestaat niet. Vraag een moderator om de juiste link.'
+	},
+
+	errors: {
+		offline: 'Geen verbinding met de server. Probeer het zo nog eens.',
+		internal: 'Er ging iets mis. Probeer het zo nog eens.',
+		invalid_link: 'Deze link werkt niet (meer).',
+		organiser_only: 'Alleen de organisator kan dit doen.',
+		not_found: 'Dit bestaat niet meer. Misschien heeft iemand anders het verwijderd.',
+		wrong_password: 'Het wachtwoord klopt niet.',
+		too_many_attempts: 'Te veel pogingen. Wacht een minuut en probeer het opnieuw.',
+		name_empty: 'Vul een naam in.',
+		name_too_long: 'Deze naam is te lang (maximaal 40 tekens).',
+		name_taken: 'Deze naam is al in gebruik. Voeg bijvoorbeeld een achternaam toe.',
+		game_name_empty: 'Geef het spel een naam.',
+		game_name_too_long: 'De naam van het spel is te lang (maximaal 60 tekens).',
+		too_many_players: 'Er kunnen geen spelers meer bij.',
+		organiser_is_fixed: 'De organisator kan niet worden verwijderd en blijft moderator.',
+		mission_empty: 'Schrijf eerst een missie.',
+		mission_too_long: 'Deze missie is te lang (maximaal 280 tekens).',
+		mission_changed:
+			'Iemand anders heeft deze missie intussen gewijzigd. Bekijk eerst de nieuwe versie in de lijst. Was je aan het bewerken? Annuleer dan eerst.',
+		mission_about_self: 'Je kunt geen missie over jezelf schrijven.',
+		moderator_saw_mission:
+			'Deze speler is moderator en kon de missie al lezen. Schrijf een nieuwe missie over deze speler.',
+		unknown_target: 'Deze speler doet niet meer mee.',
+		too_many_missions: 'Er kunnen geen missies meer bij.',
+		already_started: 'Het spel is al gestart. Er kan niets meer worden aangepast.',
+		not_started: 'Het spel is nog niet gestart.',
+		not_ready: 'Het spel kan nog niet starten. Bekijk wat er nog ontbreekt.',
+		unknown_code: 'Deze code bestaat niet in dit spel.',
+		code_already_swapped: 'Deze kaart is al omgeruild. Kijk in de lijst voor de nieuwe code.',
+		card_finished: 'Het doelwit van deze kaart is al uit het spel. Deze kaart is klaar.',
+		unknown_player: 'Deze speler zit niet in dit spel.',
+		already_out: 'Deze speler is al uit het spel.',
+		game_finished: 'Het spel is afgelopen: er is nog maar één speler over.',
+		wrong_killer:
+			'Dit klopt niet met de loting: deze speler had het slachtoffer niet als doelwit. Controleer beide namen. Is er nog een eerdere uitschakeling niet gemeld? Meld die dan eerst.',
+		not_latest: 'Je kunt alleen de laatste uitschakeling ongedaan maken.',
+		code_not_in_play: 'Dit is een reservekaart. Die is niet in het spel.',
+		no_spare_left: 'Er is geen reservekaart meer die bij dit doelwit past.',
+		wrong_confirmation: 'De naam van het spel klopt niet.'
+	} as Record<string, string>
+};

@@ -1,0 +1,1102 @@
+use std::{collections::HashSet, path::Path};
+
+use axum::{
+    Router,
+    body::Body,
+    http::{Method, Request, StatusCode, header},
+};
+use http_body_util::BodyExt;
+use kerst_backend::{AppState, open_memory_database, routes};
+use serde_json::{Value, json};
+use sqlx::SqlitePool;
+use tower::ServiceExt;
+
+struct TestApp {
+    router: Router,
+    db: SqlitePool,
+}
+
+struct Reply {
+    status: StatusCode,
+    bytes: Vec<u8>,
+}
+
+impl Reply {
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.bytes).unwrap()
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.bytes).into_owned()
+    }
+
+    #[track_caller]
+    fn ok(self) -> Self {
+        assert!(self.status.is_success(), "{} {}", self.status, self.text());
+        self
+    }
+
+    #[track_caller]
+    fn fails(self, status: StatusCode, code: &str) {
+        assert_eq!(
+            (self.status, self.text()),
+            (status, json!({ "error": code }).to_string())
+        );
+    }
+}
+
+impl TestApp {
+    async fn new() -> Self {
+        let db = open_memory_database().await.unwrap();
+        let state = AppState::new(db.clone(), "kerst".into());
+        Self {
+            router: routes::app(state, Path::new("does-not-exist")),
+            db,
+        }
+    }
+
+    async fn call(&self, method: Method, path: &str, token: &str, body: Value) -> Reply {
+        let request = Request::builder()
+            .method(method)
+            .uri(format!("/api{path}"))
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        Reply {
+            status: response.status(),
+            bytes: response
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        }
+    }
+
+    async fn get(&self, path: &str, token: &str) -> Reply {
+        self.call(Method::GET, path, token, Value::Null).await
+    }
+
+    async fn post(&self, path: &str, token: &str, body: Value) -> Reply {
+        self.call(Method::POST, path, token, body).await
+    }
+
+    async fn patch(&self, path: &str, token: &str, body: Value) -> Reply {
+        self.call(Method::PATCH, path, token, body).await
+    }
+
+    async fn delete(&self, path: &str, token: &str) -> Reply {
+        self.call(Method::DELETE, path, token, Value::Null).await
+    }
+
+    async fn delete_mission(&self, path: &str, token: &str, seen: Value) -> Reply {
+        self.call(Method::DELETE, path, token, seen).await
+    }
+
+    async fn view(&self, token: &str) -> Value {
+        self.get("/game", token).await.ok().json()
+    }
+
+    async fn add_mission(&self, token: &str, text: &str, target: Option<i64>) {
+        self.post(
+            "/missions",
+            token,
+            json!({ "text": text, "targetId": target }),
+        )
+        .await
+        .ok();
+    }
+}
+
+/// Anna organises, Bram moderates, Cees and Daan only play.
+struct Game {
+    app: TestApp,
+    anna: String,
+    bram: String,
+}
+
+impl Game {
+    async fn new() -> Self {
+        let app = TestApp::new().await;
+        let body = json!({ "name": "Kerst 2026", "organiserName": "Anna", "password": "kerst" });
+        let created = app.post("/games", "", body).await.ok().json();
+        let anna = created["token"].as_str().unwrap().to_owned();
+        for (name, is_moderator) in [("Bram", true), ("Cees", false), ("Daan", false)] {
+            app.post(
+                "/players",
+                &anna,
+                json!({ "name": name, "isModerator": is_moderator }),
+            )
+            .await
+            .ok();
+        }
+        let bram = player(&app.view(&anna).await, "Bram")["token"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        Self { app, anna, bram }
+    }
+
+    async fn id(&self, name: &str) -> i64 {
+        player(&self.app.view(&self.anna).await, name)["id"]
+            .as_i64()
+            .unwrap()
+    }
+
+    /// Enough missions to start: one personal per moderator, two general.
+    async fn fill(&self) {
+        let (anna, bram) = (self.id("Anna").await, self.id("Bram").await);
+        self.app
+            .add_mission(&self.bram, "GEHEIM-ANNA", Some(anna))
+            .await;
+        self.app
+            .add_mission(&self.anna, "GEHEIM-BRAM", Some(bram))
+            .await;
+        self.app.add_mission(&self.anna, "ALGEMEEN-1", None).await;
+        self.app.add_mission(&self.bram, "ALGEMEEN-2", None).await;
+    }
+
+    async fn start(&self) {
+        self.app
+            .post("/game/start", &self.bram, Value::Null)
+            .await
+            .ok();
+    }
+
+    /// Code currently in play against `target`, read straight from the database.
+    async fn code_against(&self, target: &str) -> String {
+        sqlx::query_scalar(
+            "SELECT m.code FROM assignments a JOIN missions m ON m.id = a.mission_id
+             JOIN players p ON p.id = a.target_id WHERE p.name = ?",
+        )
+        .bind(target)
+        .fetch_one(&self.app.db)
+        .await
+        .unwrap()
+    }
+
+    async fn text_of(&self, code: &str) -> String {
+        sqlx::query_scalar("SELECT text FROM missions WHERE code = ?")
+            .bind(code)
+            .fetch_one(&self.app.db)
+            .await
+            .unwrap()
+    }
+}
+
+fn player<'a>(view: &'a Value, name: &str) -> &'a Value {
+    view["players"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == name)
+        .unwrap()
+}
+
+#[tokio::test]
+async fn creating_a_game_needs_the_password_and_is_rate_limited() {
+    let app = TestApp::new().await;
+    let body = |password| json!({ "name": "Kerst", "organiserName": "Anna", "password": password });
+    app.post("/games", "", body("kerst")).await.ok();
+    for _ in 0..10 {
+        app.post("/games", "", body("fout"))
+            .await
+            .fails(StatusCode::FORBIDDEN, "wrong_password");
+    }
+    app.post("/games", "", body("kerst"))
+        .await
+        .fails(StatusCode::TOO_MANY_REQUESTS, "too_many_attempts");
+}
+
+#[tokio::test]
+async fn moderators_only_learn_the_number_of_missions_about_themselves() {
+    let game = Game::new().await;
+    game.fill().await;
+
+    let for_anna = game.app.get("/game", &game.anna).await.ok();
+    assert!(!for_anna.text().contains("GEHEIM-ANNA"));
+    assert!(for_anna.text().contains("GEHEIM-BRAM"));
+    assert_eq!(for_anna.json()["hiddenAboutMe"], 1);
+    assert_eq!(for_anna.json()["missions"].as_array().unwrap().len(), 3);
+
+    let for_bram = game.app.get("/game", &game.bram).await.ok();
+    assert!(!for_bram.text().contains("GEHEIM-BRAM"));
+    assert!(for_bram.text().contains("GEHEIM-ANNA"));
+}
+
+#[tokio::test]
+async fn a_hidden_mission_behaves_like_a_missing_one() {
+    let game = Game::new().await;
+    game.fill().await;
+    let hidden: i64 = sqlx::query_scalar("SELECT id FROM missions WHERE text = 'GEHEIM-ANNA'")
+        .fetch_one(&game.app.db)
+        .await
+        .unwrap();
+    for id in [hidden, 9999] {
+        let path = format!("/missions/{id}");
+        // Even someone who guesses the text learns nothing.
+        let seen = json!({ "text": "GEHEIM-ANNA", "targetId": game.id("Anna").await });
+        let body = json!({ "text": "x", "targetId": null, "seen": seen.clone() });
+        game.app
+            .patch(&path, &game.anna, body)
+            .await
+            .fails(StatusCode::NOT_FOUND, "not_found");
+        game.app
+            .delete_mission(&path, &game.anna, seen)
+            .await
+            .fails(StatusCode::NOT_FOUND, "not_found");
+    }
+    // Other moderators can correct and remove it.
+    let path = format!("/missions/{hidden}");
+    let anna = game.id("Anna").await;
+    let seen = json!({ "text": "GEHEIM-ANNA", "targetId": anna });
+    let body = json!({ "text": "beter", "targetId": anna, "seen": seen });
+    game.app.patch(&path, &game.bram, body).await.ok();
+    let seen = json!({ "text": "beter", "targetId": anna });
+    game.app.delete_mission(&path, &game.bram, seen).await.ok();
+}
+
+#[tokio::test]
+async fn a_mission_cannot_become_a_secret_its_target_already_saw() {
+    let game = Game::new().await;
+    let anna = game.id("Anna").await;
+    game.app
+        .post(
+            "/missions",
+            &game.anna,
+            json!({ "text": "x", "targetId": anna }),
+        )
+        .await
+        .fails(StatusCode::UNPROCESSABLE_ENTITY, "mission_about_self");
+
+    game.app.add_mission(&game.anna, "algemeen", None).await;
+    let id = game.app.view(&game.bram).await["missions"][0]["id"].clone();
+    let path = format!("/missions/{id}");
+    let edit = |target: i64| {
+        let seen = json!({ "text": "algemeen", "targetId": null });
+        json!({ "text": "x", "targetId": target, "seen": seen })
+    };
+    game.app
+        .patch(&path, &game.bram, edit(anna))
+        .await
+        .fails(StatusCode::CONFLICT, "moderator_saw_mission");
+    let cees = game.id("Cees").await;
+    game.app.patch(&path, &game.bram, edit(cees)).await.ok();
+}
+
+#[tokio::test]
+async fn an_edit_or_removal_never_discards_a_newer_version() {
+    let game = Game::new().await;
+    let cees = game.id("Cees").await;
+    game.app.add_mission(&game.anna, "eerst", None).await;
+    let id = game.app.view(&game.anna).await["missions"][0]["id"].clone();
+    let path = format!("/missions/{id}");
+    let edit = |text: &str, target: Option<i64>, seen: Value| json!({ "text": text, "targetId": target, "seen": seen });
+    let first = json!({ "text": "eerst", "targetId": null });
+
+    // Bram only changes the target; Anna still has the old version open.
+    let body = edit("eerst", Some(cees), first.clone());
+    game.app.patch(&path, &game.bram, body).await.ok();
+    game.app
+        .patch(&path, &game.anna, edit("nieuw", None, first.clone()))
+        .await
+        .fails(StatusCode::CONFLICT, "mission_changed");
+    game.app
+        .delete_mission(&path, &game.anna, first)
+        .await
+        .fails(StatusCode::CONFLICT, "mission_changed");
+    let mission = game.app.view(&game.anna).await["missions"][0].clone();
+    assert_eq!(mission["text"], "eerst");
+    assert_eq!(mission["targetId"], cees);
+
+    let seen = json!({ "text": "eerst", "targetId": cees });
+    let body = edit("nieuw", None, seen);
+    game.app.patch(&path, &game.anna, body).await.ok();
+    let seen = json!({ "text": "nieuw", "targetId": null });
+    game.app.delete_mission(&path, &game.anna, seen).await.ok();
+}
+
+#[tokio::test]
+async fn oversized_requests_are_refused() {
+    let app = TestApp::new().await;
+    let reply = app
+        .post("/games", "", json!({ "name": "x".repeat(70_000) }))
+        .await;
+    assert_eq!(reply.status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
+async fn only_the_organiser_manages_players_and_sees_links() {
+    let game = Game::new().await;
+    let view = game.app.view(&game.bram).await;
+    assert!(
+        view["players"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p.get("token").is_none())
+    );
+
+    let cees = format!("/players/{}", game.id("Cees").await);
+    for reply in [
+        game.app
+            .post("/players", &game.bram, json!({ "name": "Eva" }))
+            .await,
+        game.app
+            .patch(&cees, &game.bram, json!({ "name": "Eva" }))
+            .await,
+        game.app.delete(&cees, &game.bram).await,
+    ] {
+        reply.fails(StatusCode::FORBIDDEN, "organiser_only");
+    }
+
+    game.app
+        .post("/players", &game.anna, json!({ "name": "cees" }))
+        .await
+        .fails(StatusCode::CONFLICT, "name_taken");
+    let anna = format!("/players/{}", game.id("Anna").await);
+    game.app
+        .delete(&anna, &game.anna)
+        .await
+        .fails(StatusCode::CONFLICT, "organiser_is_fixed");
+}
+
+#[tokio::test]
+async fn taking_the_role_revokes_the_link() {
+    let game = Game::new().await;
+    let path = format!("/players/{}", game.id("Bram").await);
+    game.app
+        .patch(&path, &game.anna, json!({ "isModerator": false }))
+        .await
+        .ok();
+    game.app
+        .get("/game", &game.bram)
+        .await
+        .fails(StatusCode::UNAUTHORIZED, "invalid_link");
+
+    game.app
+        .patch(&path, &game.anna, json!({ "isModerator": true }))
+        .await
+        .ok();
+    let view = game.app.view(&game.anna).await;
+    let new_token = player(&view, "Bram")["token"].as_str().unwrap().to_owned();
+    assert_ne!(new_token, game.bram);
+    game.app.get("/game", &new_token).await.ok();
+}
+
+#[tokio::test]
+async fn games_are_separate() {
+    let game = Game::new().await;
+    game.fill().await;
+    let body = json!({ "name": "Ander", "organiserName": "Eva", "password": "kerst" });
+    let other = game.app.post("/games", "", body).await.ok().json();
+    let eva = other["token"].as_str().unwrap();
+
+    let cees = game.id("Cees").await;
+    let mission = game.app.view(&game.anna).await["missions"][0]["id"].clone();
+    for reply in [
+        game.app.delete(&format!("/players/{cees}"), eva).await,
+        game.app
+            .delete_mission(
+                &format!("/missions/{mission}"),
+                eva,
+                json!({ "text": "x", "targetId": null }),
+            )
+            .await,
+    ] {
+        reply.fails(StatusCode::NOT_FOUND, "not_found");
+    }
+    game.app
+        .post("/missions", eva, json!({ "text": "x", "targetId": cees }))
+        .await
+        .fails(StatusCode::UNPROCESSABLE_ENTITY, "unknown_target");
+    assert_eq!(
+        game.app.view(eva).await["players"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn start_is_blocked_until_everything_is_ready() {
+    let game = Game::new().await;
+    let (anna, bram) = (game.id("Anna").await, game.id("Bram").await);
+    let blocked = async || {
+        game.app
+            .post("/game/start", &game.anna, Value::Null)
+            .await
+            .fails(StatusCode::CONFLICT, "not_ready");
+    };
+    for text in ["een", "twee", "drie", "vier"] {
+        game.app.add_mission(&game.anna, text, None).await;
+    }
+    blocked().await;
+    game.app
+        .add_mission(&game.anna, "over bram", Some(bram))
+        .await;
+    blocked().await;
+    let readiness = game.app.view(&game.bram).await["readiness"].clone();
+    assert_eq!(readiness["moderatorsWithoutMission"], json!([anna]));
+    game.app
+        .add_mission(&game.bram, "over anna", Some(anna))
+        .await;
+    assert_eq!(game.app.view(&game.bram).await["readiness"]["ready"], true);
+    game.start().await;
+    game.app
+        .post("/game/start", &game.anna, Value::Null)
+        .await
+        .fails(StatusCode::CONFLICT, "already_started");
+}
+
+#[tokio::test]
+async fn after_the_start_only_codes_by_name_are_visible_and_setup_is_locked() {
+    let game = Game::new().await;
+    game.fill().await;
+    game.start().await;
+
+    for token in [&game.anna, &game.bram] {
+        let reply = game.app.get("/game", token).await.ok();
+        assert!(!reply.text().contains("GEHEIM") && !reply.text().contains("ALGEMEEN"));
+        assert!(!reply.text().to_lowercase().contains("target"));
+        let view = reply.json();
+        let codes = view["living"].as_array().unwrap();
+        let names: Vec<_> = codes.iter().map(|c| c["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["Anna", "Bram", "Cees", "Daan"]);
+        let unique: HashSet<_> = codes
+            .iter()
+            .map(|c| c["codes"][0].as_str().unwrap())
+            .collect();
+        assert_eq!(unique.len(), 4);
+    }
+
+    let locked = |reply: Reply| reply.fails(StatusCode::CONFLICT, "already_started");
+    locked(
+        game.app
+            .post("/missions", &game.anna, json!({ "text": "x" }))
+            .await,
+    );
+    locked(
+        game.app
+            .post("/players", &game.anna, json!({ "name": "Eva" }))
+            .await,
+    );
+    let cees = format!("/players/{}", game.id("Cees").await);
+    locked(game.app.delete(&cees, &game.anna).await);
+}
+
+#[tokio::test]
+async fn swap_prefers_a_personal_spare_and_reveals_only_codes() {
+    let game = Game::new().await;
+    game.fill().await;
+    let anna = game.id("Anna").await;
+    game.app
+        .add_mission(&game.bram, "GEHEIM-ANNA", Some(anna))
+        .await;
+    game.app.add_mission(&game.bram, "RESERVE", None).await;
+    game.start().await;
+
+    let first = game.code_against("Anna").await;
+    let swap = async |code: &str| {
+        game.app
+            .post("/game/swap", &game.anna, json!({ "code": code }))
+            .await
+    };
+    let reply = swap(&format!(" {} ", first.to_lowercase()))
+        .await
+        .ok()
+        .json();
+    let second = game.code_against("Anna").await;
+    assert_eq!(reply, json!({ "oldCode": first, "newCode": second }));
+    assert_eq!(game.text_of(&second).await, "GEHEIM-ANNA");
+
+    // Asking again for the old card must not use up another spare.
+    swap(&first)
+        .await
+        .fails(StatusCode::CONFLICT, "code_already_swapped");
+
+    swap(&second).await.ok();
+    let third = game.code_against("Anna").await;
+    // Only a general mission is left; which one depends on the draw.
+    assert!(["ALGEMEEN-1", "ALGEMEEN-2", "RESERVE"].contains(&&*game.text_of(&third).await));
+    let view = game.app.view(&game.bram).await;
+    assert_eq!(view["spareCount"], 0);
+    let chain = json!([first, second, third]);
+    assert!(
+        view["living"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["codes"] == chain)
+    );
+
+    swap(&third)
+        .await
+        .fails(StatusCode::CONFLICT, "no_spare_left");
+    swap("????")
+        .await
+        .fails(StatusCode::UNPROCESSABLE_ENTITY, "unknown_code");
+}
+
+#[tokio::test]
+async fn swap_does_not_hand_out_someone_elses_personal_spare() {
+    let game = Game::new().await;
+    game.fill().await;
+    let bram = game.id("Bram").await;
+    game.app
+        .add_mission(&game.anna, "GEHEIM-BRAM", Some(bram))
+        .await;
+    game.start().await;
+    let code = game.code_against("Cees").await;
+    game.app
+        .post("/game/swap", &game.anna, json!({ "code": code }))
+        .await
+        .fails(StatusCode::CONFLICT, "no_spare_left");
+    let spare: String = sqlx::query_scalar("SELECT code FROM missions WHERE state = 'spare'")
+        .fetch_one(&game.app.db)
+        .await
+        .unwrap();
+    game.app
+        .post("/game/swap", &game.anna, json!({ "code": spare }))
+        .await
+        .fails(StatusCode::CONFLICT, "code_not_in_play");
+}
+
+#[tokio::test]
+async fn reopening_needs_the_organiser_and_the_game_name() {
+    let game = Game::new().await;
+    game.fill().await;
+    game.app.add_mission(&game.anna, "RESERVE", None).await;
+    game.start().await;
+    let code = game.code_against("Cees").await;
+    game.app
+        .post("/game/swap", &game.anna, json!({ "code": code }))
+        .await
+        .ok();
+
+    let reopen = async |token: &str, name: &str| {
+        game.app
+            .post("/game/reopen", token, json!({ "confirmName": name }))
+            .await
+    };
+    reopen(&game.bram, "Kerst 2026")
+        .await
+        .fails(StatusCode::FORBIDDEN, "organiser_only");
+    reopen(&game.anna, "Pasen")
+        .await
+        .fails(StatusCode::UNPROCESSABLE_ENTITY, "wrong_confirmation");
+    // Phones type curly quotes, which look the same.
+    game.app
+        .patch("/game", &game.anna, json!({ "name": "Oma's \"Kerst\"" }))
+        .await
+        .ok();
+    reopen(&game.anna, "oma’s “kerst” ").await.ok();
+
+    let view = game.app.view(&game.anna).await;
+    assert_eq!(view["status"], "setup");
+    assert_eq!(view["missions"].as_array().unwrap().len(), 4);
+    let cees = format!("/players/{}", game.id("Cees").await);
+    game.app.delete(&cees, &game.anna).await.ok();
+    game.start().await;
+}
+
+#[tokio::test]
+async fn the_pdf_is_available_to_moderators_after_the_start() {
+    let game = Game::new().await;
+    game.fill().await;
+    game.app
+        .get("/game/cards.pdf", &game.bram)
+        .await
+        .fails(StatusCode::CONFLICT, "not_started");
+    game.start().await;
+    let reply = game.app.get("/game/cards.pdf", &game.bram).await.ok();
+    assert!(reply.bytes.starts_with(b"%PDF"));
+    game.app
+        .get("/game/cards.pdf", "fout")
+        .await
+        .fails(StatusCode::UNAUTHORIZED, "invalid_link");
+}
+
+/// The circle as (holder, target) names, starting with Anna. Straight from the
+/// database, because the API never shows it.
+async fn circle(game: &Game) -> Vec<String> {
+    let pairs: Vec<(String, String)> = sqlx::query_as(
+        "SELECT h.name, t.name FROM assignments a
+         JOIN players h ON h.id = a.holder_id JOIN players t ON t.id = a.target_id",
+    )
+    .fetch_all(&game.app.db)
+    .await
+    .unwrap();
+    let mut circle = vec!["Anna".to_owned()];
+    while circle.len() < pairs.len() {
+        let last = circle.last().unwrap();
+        let next = pairs.iter().find(|(holder, _)| holder == last).unwrap();
+        circle.push(next.1.clone());
+    }
+    circle
+}
+
+impl Game {
+    async fn eliminate(&self, victim: &str, killer: Option<&str>) -> Reply {
+        let victim_id = self.id(victim).await;
+        let killer_id = match killer {
+            Some(name) => Some(self.id(name).await),
+            None => None,
+        };
+        let body = json!({ "victimId": victim_id, "killerId": killer_id });
+        self.app.post("/game/eliminations", &self.bram, body).await
+    }
+
+    async fn undo(&self, victim: &str) -> Reply {
+        let path = format!("/game/eliminations/{}", self.id(victim).await);
+        self.app.delete(&path, &self.bram).await
+    }
+
+    async fn dashboard_token(&self) -> String {
+        let token: String = sqlx::query_scalar("SELECT dashboard_token FROM games WHERE id = 1")
+            .fetch_one(&self.app.db)
+            .await
+            .unwrap();
+        token
+    }
+
+    async fn dashboard(&self) -> Value {
+        let token = self.dashboard_token().await;
+        self.app.get("/dashboard", &token).await.ok().json()
+    }
+}
+
+fn names(list: &Value) -> Vec<&str> {
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["name"].as_str().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn eliminations_move_cards_along_the_circle_until_one_is_left() {
+    let game = Game::new().await;
+    game.fill().await;
+    game.app
+        .post("/game/eliminations", &game.anna, json!({ "victimId": 1 }))
+        .await
+        .fails(StatusCode::CONFLICT, "not_started");
+    game.start().await;
+    let order = circle(&game).await;
+    let [a, b, c, d] = [&order[0], &order[1], &order[2], &order[3]].map(String::as_str);
+    let conflict = StatusCode::CONFLICT;
+    let unknown = StatusCode::UNPROCESSABLE_ENTITY;
+
+    // Only the hunter can kill: not the victim, nor anyone else.
+    for wrong in [b, c, d] {
+        game.eliminate(b, Some(wrong))
+            .await
+            .fails(conflict, "wrong_killer");
+    }
+    let body = json!({ "victimId": 9999, "killerId": null });
+    game.app
+        .post("/game/eliminations", &game.bram, body)
+        .await
+        .fails(unknown, "unknown_player");
+
+    let card_c = game.code_against(c).await;
+    game.eliminate(b, Some(a)).await.ok();
+    game.eliminate(b, None).await.fails(conflict, "already_out");
+    // d never held the card about c, and b can't come back for d.
+    for (victim, killer) in [(c, d), (d, b)] {
+        game.eliminate(victim, Some(killer))
+            .await
+            .fails(conflict, "wrong_killer");
+    }
+
+    // Player a now holds b's old card, about c.
+    let view = game.app.view(&game.anna).await;
+    let living = view["living"].as_array().unwrap();
+    let holder = living.iter().find(|p| p["name"] == a).unwrap();
+    assert_eq!(holder["codes"], json!([card_c]));
+    assert_eq!(
+        view["out"],
+        json!([{ "id": game.id(b).await, "name": b, "killer": a }])
+    );
+
+    // c stops, so a hunts d; then a wins.
+    game.eliminate(c, None).await.ok();
+    game.eliminate(d, Some(a)).await.ok();
+    let view = game.app.view(&game.anna).await;
+    assert_eq!(names(&view["living"]), [a]);
+    assert_eq!(names(&view["out"]), [d, c, b]);
+    assert_eq!(view["out"][1]["killer"], Value::Null);
+    game.eliminate(a, None)
+        .await
+        .fails(conflict, "game_finished");
+}
+
+#[tokio::test]
+async fn a_kill_can_be_reported_after_its_killer_is_out() {
+    let game = Game::new().await;
+    game.fill().await;
+    game.start().await;
+    let order = circle(&game).await;
+    let [a, b, c, d] = [&order[0], &order[1], &order[2], &order[3]].map(String::as_str);
+    let card_d = game.code_against(d).await;
+
+    // b killed c, and then a killed b, but a was the first to report.
+    game.eliminate(b, Some(a)).await.ok();
+    let before = game.app.view(&game.anna).await;
+    game.eliminate(c, Some(b)).await.ok();
+
+    // b keeps the kill, while a holds the card that came from c.
+    let board = game.dashboard().await;
+    let mut scores = [
+        json!({ "name": a, "kills": 1, "out": false }),
+        json!({ "name": b, "kills": 1, "out": true }),
+    ];
+    scores.sort_by_key(|s| s["name"].as_str().unwrap().to_owned());
+    assert_eq!(board["leaderboard"], json!(scores));
+    let view = game.app.view(&game.anna).await;
+    let living = view["living"].as_array().unwrap();
+    let holder = living.iter().find(|p| p["name"] == a).unwrap();
+    assert_eq!(holder["codes"], json!([card_d]));
+
+    game.undo(c).await.ok();
+    assert_eq!(game.app.view(&game.anna).await, before);
+}
+
+#[tokio::test]
+async fn only_the_latest_elimination_can_be_undone() {
+    let game = Game::new().await;
+    game.fill().await;
+    game.start().await;
+    let before = game.app.view(&game.anna).await;
+    let order = circle(&game).await;
+    game.eliminate(&order[1], Some(&order[0])).await.ok();
+    game.eliminate(&order[2], Some(&order[0])).await.ok();
+
+    game.undo(&order[1])
+        .await
+        .fails(StatusCode::CONFLICT, "not_latest");
+    game.undo(&order[3])
+        .await
+        .fails(StatusCode::NOT_FOUND, "not_found");
+    game.undo(&order[2]).await.ok();
+    game.undo(&order[1]).await.ok();
+    assert_eq!(game.app.view(&game.anna).await, before);
+}
+
+#[tokio::test]
+async fn a_card_about_someone_who_is_out_cannot_be_swapped() {
+    let game = Game::new().await;
+    game.fill().await;
+    game.app.add_mission(&game.anna, "RESERVE", None).await;
+    game.start().await;
+    let order = circle(&game).await;
+    let finished = game.code_against(&order[1]).await;
+    game.eliminate(&order[1], Some(&order[0])).await.ok();
+    game.app
+        .post("/game/swap", &game.anna, json!({ "code": finished }))
+        .await
+        .fails(StatusCode::CONFLICT, "card_finished");
+
+    // The inherited card can be, and the new code shows up at its new holder.
+    let old = game.code_against(&order[2]).await;
+    let reply = game
+        .app
+        .post("/game/swap", &game.anna, json!({ "code": old }))
+        .await
+        .ok()
+        .json();
+    let view = game.app.view(&game.anna).await;
+    let living = view["living"].as_array().unwrap();
+    let holder = living.iter().find(|p| p["name"] == order[0]).unwrap();
+    assert_eq!(holder["codes"], json!([old, reply["newCode"]]));
+}
+
+#[tokio::test]
+async fn reopening_clears_the_eliminations() {
+    let game = Game::new().await;
+    game.fill().await;
+    game.start().await;
+    let order = circle(&game).await;
+    game.eliminate(&order[1], Some(&order[0])).await.ok();
+    game.app
+        .post(
+            "/game/reopen",
+            &game.anna,
+            json!({ "confirmName": "Kerst 2026" }),
+        )
+        .await
+        .ok();
+    let cees = format!("/players/{}", game.id("Cees").await);
+    game.app.delete(&cees, &game.anna).await.ok();
+    game.start().await;
+    let view = game.app.view(&game.anna).await;
+    assert_eq!(view["out"], json!([]));
+    assert_eq!(names(&view["living"]), ["Anna", "Bram", "Daan"]);
+}
+
+#[tokio::test]
+async fn the_dashboard_shows_names_and_kills_and_nothing_else() {
+    let game = Game::new().await;
+    game.fill().await;
+    assert_eq!(
+        game.dashboard().await,
+        json!({
+            "name": "Kerst 2026", "started": false, "living": [], "out": [],
+            "leaderboard": [], "winner": null
+        })
+    );
+    game.start().await;
+    let order = circle(&game).await;
+    let [a, b, c, d] = [&order[0], &order[1], &order[2], &order[3]].map(String::as_str);
+
+    // c kills d, b stops, a kills c: a and c both have 1, but c is out.
+    game.eliminate(d, Some(c)).await.ok();
+    let mut expected_living = [a, b, c];
+    expected_living.sort();
+    assert_eq!(game.dashboard().await["living"], json!(expected_living));
+    game.eliminate(b, None).await.ok();
+    assert_eq!(game.dashboard().await["winner"], Value::Null);
+    game.eliminate(c, Some(a)).await.ok();
+
+    // Compared as a whole, so any extra field would fail here.
+    let mut tied = [(a, false), (c, true)];
+    tied.sort();
+    assert_eq!(
+        game.dashboard().await,
+        json!({
+            "name": "Kerst 2026",
+            "started": true,
+            "living": [a],
+            "out": [
+                { "name": c, "killed": true },
+                { "name": b, "killed": false },
+                { "name": d, "killed": true },
+            ],
+            "leaderboard": tied.map(|(name, out)| json!({ "name": name, "kills": 1, "out": out })),
+            "winner": a,
+        })
+    );
+}
+
+#[tokio::test]
+async fn the_leaderboard_puts_most_kills_first() {
+    let game = Game::new().await;
+    game.fill().await;
+    game.start().await;
+    let order = circle(&game).await;
+    // The last in the circle kills one, then falls to the one before them,
+    // who gets a second kill.
+    game.eliminate(&order[0], Some(&order[3])).await.ok();
+    game.eliminate(&order[3], Some(&order[2])).await.ok();
+    game.eliminate(&order[1], Some(&order[2])).await.ok();
+    assert_eq!(
+        game.dashboard().await["leaderboard"],
+        json!([
+            { "name": order[2], "kills": 2, "out": false },
+            { "name": order[3], "kills": 1, "out": true },
+        ])
+    );
+}
+
+#[tokio::test]
+async fn dashboard_and_moderator_links_are_not_interchangeable() {
+    let game = Game::new().await;
+    game.fill().await;
+    game.start().await;
+    let token = game.dashboard_token().await;
+    assert_eq!(game.app.view(&game.bram).await["dashboardToken"], token);
+
+    for wrong in [&game.anna, &game.bram, "", "fout"] {
+        game.app
+            .get("/dashboard", wrong)
+            .await
+            .fails(StatusCode::UNAUTHORIZED, "invalid_link");
+    }
+    let swap = json!({ "code": "AAAA" });
+    let kill = json!({ "victimId": 1, "killerId": null });
+    for reply in [
+        game.app.get("/game", &token).await,
+        game.app.get("/game/cards.pdf", &token).await,
+        game.app.post("/game/swap", &token, swap).await,
+        game.app.post("/game/eliminations", &token, kill).await,
+        game.app.delete("/game/eliminations/1", &token).await,
+        game.app
+            .post("/game/copy", &token, json!({ "name": "x" }))
+            .await,
+        game.app
+            .patch("/game", &token, json!({ "name": "x" }))
+            .await,
+    ] {
+        reply.fails(StatusCode::UNAUTHORIZED, "invalid_link");
+    }
+}
+
+#[tokio::test]
+async fn the_organiser_can_rename_the_game_at_any_time() {
+    let game = Game::new().await;
+    let rename = async |token: &str, name: &str| {
+        game.app
+            .patch("/game", token, json!({ "name": name }))
+            .await
+    };
+    rename(&game.bram, "x")
+        .await
+        .fails(StatusCode::FORBIDDEN, "organiser_only");
+    rename(&game.anna, " ")
+        .await
+        .fails(StatusCode::UNPROCESSABLE_ENTITY, "game_name_empty");
+    rename(&game.anna, "Oud en nieuw").await.ok();
+    game.fill().await;
+    game.start().await;
+    rename(&game.anna, "Kerst  2027").await.ok();
+    assert_eq!(game.app.view(&game.bram).await["name"], "Kerst 2027");
+}
+
+#[tokio::test]
+async fn a_copy_has_the_same_players_and_missions_but_no_trace_of_the_draw() {
+    let game = Game::new().await;
+    game.fill().await;
+    game.app.add_mission(&game.bram, "RESERVE", None).await;
+    let copy = async |token: &str| {
+        game.app
+            .post("/game/copy", token, json!({ "name": "Revanche" }))
+            .await
+    };
+    copy(&game.anna)
+        .await
+        .fails(StatusCode::CONFLICT, "not_started");
+    let setup = game.app.view(&game.anna).await;
+    game.start().await;
+    let code = game.code_against("Cees").await;
+    game.app
+        .post("/game/swap", &game.anna, json!({ "code": code }))
+        .await
+        .ok();
+    let order = circle(&game).await;
+    game.eliminate(&order[1], Some(&order[0])).await.ok();
+    let old_before = game.app.view(&game.anna).await;
+
+    copy(&game.bram)
+        .await
+        .fails(StatusCode::FORBIDDEN, "organiser_only");
+    let reply = copy(&game.anna).await;
+    assert_eq!(reply.status, StatusCode::CREATED);
+    let created = reply.json();
+    let anna = created["token"].as_str().unwrap();
+    assert_ne!(anna, game.anna);
+
+    // Same content as the old game during setup, with ids replaced by names.
+    let describe = |view: &Value| {
+        let name_of = |id: &Value| {
+            view["players"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["id"] == *id)
+                .map(|p| p["name"].clone())
+        };
+        let players: Vec<Value> = view["players"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| json!([p["name"], p["isModerator"], p["isOrganiser"]]))
+            .collect();
+        let missions: Vec<Value> = view["missions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| json!([m["text"], name_of(&m["targetId"]), name_of(&m["createdBy"])]))
+            .collect();
+        json!([
+            players,
+            missions,
+            view["hiddenAboutMe"],
+            view["readiness"]["ready"]
+        ])
+    };
+    let new = game.app.view(anna).await;
+    assert_eq!(new["status"], "setup");
+    assert_eq!(new["name"], "Revanche");
+    assert_eq!(describe(&new), describe(&setup));
+    let traces: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM missions WHERE game_id = 2 AND (code IS NOT NULL OR state != 'spare')",
+    )
+    .fetch_one(&game.app.db)
+    .await
+    .unwrap();
+    assert_eq!(traces, 0);
+
+    // Fresh links, and the old game carries on untouched.
+    let bram = player(&new, "Bram")["token"].as_str().unwrap();
+    assert_ne!(bram, game.bram);
+    assert!(player(&new, "Cees").get("token").is_none());
+    assert_eq!(game.app.view(&game.anna).await, old_before);
+    game.app.post("/game/start", bram, Value::Null).await.ok();
+    assert_eq!(game.app.view(&game.anna).await, old_before);
+    let tokens: HashSet<String> = sqlx::query_scalar("SELECT dashboard_token FROM games")
+        .fetch_all(&game.app.db)
+        .await
+        .unwrap()
+        .into_iter()
+        .collect();
+    assert_eq!(tokens.len(), 2);
+}
+
+#[tokio::test]
+async fn importing_players_skips_duplicates_and_is_all_or_nothing() {
+    let game = Game::new().await;
+    let import = async |token: &str, names: Value| {
+        game.app
+            .post("/players/import", token, json!({ "names": names }))
+            .await
+    };
+    import(&game.bram, json!(["Eva"]))
+        .await
+        .fails(StatusCode::FORBIDDEN, "organiser_only");
+
+    let list = json!([
+        " Eva ", "", "  ", "cees", "ZOË", "zoë", "Zoë", "CEES", "Gijs"
+    ]);
+    let reply = import(&game.anna, list).await.ok().json();
+    assert_eq!(reply, json!({ "added": 3, "skipped": ["cees", "zoë"] }));
+    let view = game.app.view(&game.anna).await;
+    let expected = ["Anna", "Bram", "Cees", "Daan", "Eva", "Gijs", "ZOË"];
+    assert_eq!(names(&view["players"]), expected);
+    assert_eq!(player(&view, "Eva")["isModerator"], false);
+
+    import(&game.anna, json!(["Hanna", "x".repeat(41)]))
+        .await
+        .fails(StatusCode::UNPROCESSABLE_ENTITY, "name_too_long");
+    let many = |count: usize| json!((0..count).map(|i| format!("P{i}")).collect::<Vec<_>>());
+    import(&game.anna, many(194))
+        .await
+        .fails(StatusCode::CONFLICT, "too_many_players");
+    let view = game.app.view(&game.anna).await;
+    assert_eq!(names(&view["players"]), expected);
+    import(&game.anna, many(193)).await.ok();
+
+    for (text, target) in [("over anna", "Anna"), ("over bram", "Bram")] {
+        let token = if target == "Anna" {
+            &game.bram
+        } else {
+            &game.anna
+        };
+        game.app
+            .add_mission(token, text, Some(game.id(target).await))
+            .await;
+    }
+    for i in 0..198 {
+        game.app
+            .add_mission(&game.anna, &format!("m{i}"), None)
+            .await;
+    }
+    game.start().await;
+    import(&game.anna, json!(["Laat"]))
+        .await
+        .fails(StatusCode::CONFLICT, "already_started");
+}
