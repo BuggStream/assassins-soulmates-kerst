@@ -10,17 +10,21 @@ RUN npm run build
 
 FROM rust:1.100-slim-trixie AS backend
 WORKDIR /src/backend
+COPY backend/Cargo.toml backend/Cargo.lock ./
+# Compile the libraries with an empty app, so this slow step is only repeated
+# when they change.
+RUN mkdir src && echo 'fn main() {}' > src/main.rs && touch src/lib.rs \
+    && cargo build --release --locked \
+    && rm -r src
 # Migrations, the card template and fonts are embedded in the binary at compile time.
-COPY backend/Cargo.toml backend/Cargo.lock backend/build.rs ./
+COPY backend/build.rs ./
 COPY backend/migrations/ ./migrations/
 COPY backend/templates/ ./templates/
 COPY backend/fonts/ ./fonts/
 COPY backend/src/ ./src/
-# Cache mounts keep compiled dependencies between builds. They are not part of
-# the image, so the binary has to be copied out.
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/backend/target \
-    cargo build --release --locked \
+# Cargo goes by timestamps: the sources must be newer than the empty app.
+RUN touch src/main.rs src/lib.rs \
+    && cargo build --release --locked \
     && cp target/release/kerst-backend /kerst-backend
 
 FROM debian:trixie-slim
