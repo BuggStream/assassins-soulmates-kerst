@@ -1,10 +1,6 @@
 <script lang="ts">
-	import {
-		STRIP_HEIGHT,
-		TICKS_PER_SECOND,
-		createPixelScene,
-		type PixelScene
-	} from '#lib/pixel-scene.ts';
+	import { startClock } from '#lib/pixel-clock.ts';
+	import { STRIP_HEIGHT, createPixelScene, type PixelScene } from '#lib/pixel-scene.ts';
 
 	let canvas: HTMLCanvasElement;
 
@@ -17,29 +13,12 @@
 
 	$effect(() => {
 		const ctx = canvas.getContext('2d')!;
-		const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 		const root = document.documentElement;
 		let scene: PixelScene | undefined;
-		let timer: ReturnType<typeof setInterval> | undefined;
-		let tick = 0;
-
-		function draw() {
-			if (reducedMotion.matches) scene?.drawStill(ctx);
+		const clock = startClock((tick) => {
+			if (tick === null) scene?.drawStill(ctx);
 			else scene?.draw(ctx, tick);
-		}
-
-		/** Runs the clock only while someone can see it. */
-		function schedule() {
-			clearInterval(timer);
-			timer = undefined;
-			if (!scene) return;
-			draw();
-			if (reducedMotion.matches || document.hidden) return;
-			timer = setInterval(() => {
-				tick++;
-				draw();
-			}, 1000 / TICKS_PER_SECOND);
-		}
+		});
 
 		function resize() {
 			const { clientWidth, clientHeight } = canvas.parentElement!;
@@ -56,20 +35,16 @@
 			canvas.width = width;
 			canvas.height = height;
 			scene = createPixelScene(width, height);
-			schedule();
+			clock.redraw();
 		}
 
 		// The frame is as high as the screen without browser bars, so this does
 		// not fire when a phone shows or hides them.
 		const observer = new ResizeObserver(resize);
 		observer.observe(canvas.parentElement!);
-		document.addEventListener('visibilitychange', schedule);
-		reducedMotion.addEventListener('change', schedule);
 		return () => {
 			observer.disconnect();
-			clearInterval(timer);
-			document.removeEventListener('visibilitychange', schedule);
-			reducedMotion.removeEventListener('change', schedule);
+			clock.stop();
 			root.style.removeProperty('--scene-height');
 		};
 	});

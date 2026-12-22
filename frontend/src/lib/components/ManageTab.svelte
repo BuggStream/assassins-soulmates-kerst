@@ -39,6 +39,7 @@
 <section class="paper">
 	<h2>{nl.manage.copyTitle}</h2>
 	<p>{nl.manage.copyHint}</p>
+	{#if !game.me.isOrganiser}<p>{nl.manage.copyOrganiser}</p>{/if}
 	<p class="notice">{nl.manage.copyLinks}</p>
 	<form class="stack" onsubmit={copy}>
 		<label class="field">
@@ -50,20 +51,22 @@
 	</form>
 </section>
 
-<section class="paper">
-	<details>
-		<summary>{nl.manage.reopenTitle}</summary>
-		<form class="stack" onsubmit={reopen}>
-			<p class="notice warning">{nl.manage.reopenWarning}</p>
-			<label class="field">
-				{nl.manage.reopenConfirm(game.name)}
-				<input bind:value={confirmName} required autocomplete="off" />
-			</label>
-			{#if reopenError}<p class="notice error" role="alert">{reopenError}</p>{/if}
-			<div><button disabled={busy}>{nl.manage.reopenSubmit}</button></div>
-		</form>
-	</details>
-</section>
+{#if game.me.isOrganiser}
+	<section class="paper">
+		<details>
+			<summary>{nl.manage.reopenTitle}</summary>
+			<form class="stack" onsubmit={reopen}>
+				<p class="notice warning">{nl.manage.reopenWarning}</p>
+				<label class="field">
+					{nl.manage.reopenConfirm(game.name)}
+					<input bind:value={confirmName} required autocomplete="off" />
+				</label>
+				{#if reopenError}<p class="notice error" role="alert">{reopenError}</p>{/if}
+				<div><button disabled={busy}>{nl.manage.reopenSubmit}</button></div>
+			</form>
+		</details>
+	</section>
+{/if}
 
 <style>
 	section + section {

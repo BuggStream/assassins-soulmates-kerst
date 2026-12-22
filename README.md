@@ -70,7 +70,7 @@ Preferably have someone who isn't playing do steps 6 and 7, since the PDF contai
 
 **Someone drops out before the evening:** the organiser can undo the draw. This discards all codes and reported eliminations, so cards already printed become invalid.
 
-**Playing again:** the organiser can copy a started or finished game under a new name. Players, roles and missions come along and can be edited again. The copy has new links for everyone.
+**Playing again:** any moderator can copy a started or finished game under a new name, and becomes the organiser of the copy. The previous organiser stays a moderator. Players and missions come along and can be edited again. The copy has new links for everyone, which its organiser shares.
 
 ## Who sees what
 
@@ -80,14 +80,15 @@ Preferably have someone who isn't playing do steps 6 and 7, since the PDF contai
 | Missions about themselves | Only the number | Only the number |
 | Start, download the PDF, swap, report eliminations | Yes | Yes |
 | Name and code list after the start | Yes | Yes |
-| Manage players and moderators, see all links, rename or copy the game, undo the draw | No | Yes |
+| Copy the game after the start | Yes | Yes |
+| Manage players and moderators, see all links, rename the game, undo the draw | No | Yes |
 
 Players who are not moderators only see the dashboard.
 
 ## Known limits
 
 - Any moderator can download the PDF, which reveals everything.
-- The organiser has all moderator links, and could open someone else's view.
+- The organiser has all moderator links, and could open someone else's view. This includes a moderator who made a copy, which has the same missions.
 - A moderator who is the target of a swapped mission may get a general mission they recognise if there is no personal spare left.
 - The check on eliminations can confirm a guess about who hunts whom. So can reporting that someone stopped and undoing it, which briefly shows who inherits their card. Moderators are trusted not to use it that way.
 - After 10 wrong passwords within a minute, nobody can create a new game until a minute has passed. Existing games keep working.

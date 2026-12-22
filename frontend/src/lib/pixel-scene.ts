@@ -14,7 +14,7 @@ const GROUND_HEIGHT = 9;
 /** Feet stand this far above the bottom edge. */
 const FLOOR = 5;
 
-const PALETTE = {
+export const PALETTE = {
 	k: '#0a140f',
 	g: '#c9834a',
 	G: '#97592b',
@@ -213,7 +213,7 @@ RRR
 .R.`;
 
 type Canvas = HTMLCanvasElement;
-interface Sprite {
+export interface Sprite {
 	width: number;
 	height: number;
 	right: Canvas;
@@ -228,7 +228,7 @@ function makeCanvas(width: number, height: number): [Canvas, CanvasRenderingCont
 }
 
 /** Draws a character map once in both directions, with a dark outline. */
-function makeSprite(...maps: string[]): Sprite {
+export function makeSprite(...maps: string[]): Sprite {
 	const rows = maps.flatMap((map) => map.trim().split('\n'));
 	const width = Math.max(...rows.map((row) => row.length));
 	const height = rows.length;
@@ -254,7 +254,7 @@ function makeSprite(...maps: string[]): Sprite {
 	return { width, height, right: paint(false), left: paint(true) };
 }
 
-function makeSprites() {
+export function makeSprites() {
 	return {
 		walk: [LEGS_WIDE, LEGS_PASSING].map((legs) => makeSprite(GINGER_HEAD, ARMS_SWING, legs)),
 		happyWalk: [LEGS_WIDE, LEGS_PASSING].map((legs) =>
@@ -264,6 +264,7 @@ function makeSprites() {
 		shrug: makeSprite(GINGER_HEAD, ARMS_UP, LEGS_STAND),
 		shock: makeSprite(GINGER_SHOCK_HEAD, ARMS_UP, LEGS_STAND),
 		happy: makeSprite(GINGER_HAPPY_HEAD, ARMS_REST, LEGS_STAND),
+		cheer: makeSprite(GINGER_HAPPY_HEAD, ARMS_UP, LEGS_STAND),
 		lid: makeSprite(LID),
 		box: makeSprite(BOX),
 		eyesAhead: makeSprite(EYES_AHEAD),
@@ -282,15 +283,15 @@ function makeSprites() {
 }
 type Sprites = ReturnType<typeof makeSprites>;
 
-const GINGER_WIDTH = 14;
-const GINGER_HEIGHT = 17;
-const BOX_WIDTH = 18;
-const BOX_HEIGHT = 9;
-const FEET_HEIGHT = 3;
-const PEEK = 3;
+export const GINGER_WIDTH = 14;
+export const GINGER_HEIGHT = 17;
+export const BOX_WIDTH = 18;
+export const BOX_HEIGHT = 9;
+export const FEET_HEIGHT = 3;
+export const PEEK = 3;
 
 /** Small repeatable random generator (mulberry32). */
-function random(seed: number) {
+export function random(seed: number) {
 	return () => {
 		seed = (seed + 0x6d2b79f5) | 0;
 		let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
@@ -299,7 +300,7 @@ function random(seed: number) {
 	};
 }
 
-const clamp = (value: number) => Math.min(1, Math.max(0, value));
+export const clamp = (value: number) => Math.min(1, Math.max(0, value));
 
 export type Act = 'walk' | 'look' | 'surprise' | 'leave' | 'lid' | 'rest';
 interface Scene {

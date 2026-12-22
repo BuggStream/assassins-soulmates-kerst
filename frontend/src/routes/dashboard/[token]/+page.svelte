@@ -1,12 +1,15 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { ApiError, loadDashboard } from '#lib/api.ts';
+	import VictoryScene from '#lib/components/VictoryScene.svelte';
 	import { nl } from '#lib/nl.ts';
 	import type { Dashboard } from '#lib/types.ts';
 
 	const REFRESH_MS = 5_000;
 	/** Longer leaderboards use two columns, so they still fit on a TV. */
 	const ONE_COLUMN = 9;
+	/** Longer names of winners are smaller, for the same reason. */
+	const LONG_NAME = 14;
 
 	let board = $state.raw<Dashboard | null>(null);
 	let loadedAt = $state<Date | null>(null);
@@ -88,8 +91,10 @@
 				<div class="side">
 					{#if board.winner}
 						<section class="winner">
-							<p class="big">{nl.dashboard.winner(board.winner)}</p>
-							<p>{nl.dashboard.winnerHint}</p>
+							<p class={['big', { small: board.winner.length > LONG_NAME }]}>
+								{nl.dashboard.winner(board.winner)}
+							</p>
+							<VictoryScene />
 						</section>
 					{:else}
 						<section>
@@ -278,7 +283,7 @@
 	}
 
 	.winner {
-		padding: 1em;
+		padding: 0.7em 1em;
 		border: 3px solid #e0626b;
 		border-radius: 4px;
 		background: var(--night);
@@ -288,6 +293,10 @@
 	.big {
 		font: 3em/1.2 var(--display);
 		overflow-wrap: anywhere;
+	}
+
+	.big.small {
+		font-size: 1.6em;
 	}
 
 	.waiting {
