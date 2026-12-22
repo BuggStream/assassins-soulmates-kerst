@@ -1,0 +1,244 @@
+use axum::{
+    Json,
+    extract::State,
+    http::{StatusCode, header},
+    response::IntoResponse,
+};
+use serde::{Deserialize, Serialize};
+use sqlx::SqliteConnection;
+
+use super::{require_setup, require_started};
+use crate::{
+    AppState,
+    auth::Viewer,
+    draft::{self, DraftMission, DraftPlayer},
+    error::{ApiError, ApiResult},
+    pdf::{self, Card},
+    visibility::{GameView, game_view},
+};
+
+pub async fn view(State(state): State<AppState>, viewer: Viewer) -> ApiResult<Json<GameView>> {
+    let mut tx = state.db.begin().await?;
+    Ok(Json(game_view(&mut tx, viewer).await?))
+}
+
+async fn missions_in_state(
+    db: &mut SqliteConnection,
+    game_id: i64,
+    mission_state: &str,
+) -> ApiResult<Vec<DraftMission>> {
+    let rows: Vec<(i64, Option<i64>)> =
+        sqlx::query_as("SELECT id, target_id FROM missions WHERE game_id = ? AND state = ?")
+            .bind(game_id)
+            .bind(mission_state)
+            .fetch_all(db)
+            .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, target_id)| DraftMission { id, target_id })
+        .collect())
+}
+
+/// Draws the circle and gives every mission, spares included, its code.
+pub async fn start(State(state): State<AppState>, viewer: Viewer) -> ApiResult<StatusCode> {
+    let mut tx = state.db.begin().await?;
+    require_setup(&mut tx, viewer.game_id).await?;
+
+    let players: Vec<DraftPlayer> =
+        sqlx::query_as("SELECT id, is_moderator FROM players WHERE game_id = ?")
+            .bind(viewer.game_id)
+            .fetch_all(&mut *tx)
+            .await?
+            .into_iter()
+            .map(|(id, is_moderator)| DraftPlayer { id, is_moderator })
+            .collect();
+    let missions = missions_in_state(&mut tx, viewer.game_id, "spare").await?;
+
+    let assignments = draft::draft(&players, &missions, &mut rand::rng())
+        .ok_or(ApiError::conflict("not_ready"))?;
+    let codes = draft::unique_codes(missions.len(), &mut rand::rng());
+
+    for (mission, code) in missions.iter().zip(codes) {
+        sqlx::query("UPDATE missions SET code = ? WHERE id = ?")
+            .bind(code)
+            .bind(mission.id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    for assignment in assignments {
+        sqlx::query(
+            "INSERT INTO assignments (game_id, holder_id, target_id, initial_mission_id, mission_id)
+             VALUES (?1, ?2, ?3, ?4, ?4)",
+        )
+        .bind(viewer.game_id)
+        .bind(assignment.holder_id)
+        .bind(assignment.target_id)
+        .bind(assignment.mission_id)
+        .execute(&mut *tx)
+        .await?;
+        set_mission_state(&mut tx, assignment.mission_id, "active").await?;
+    }
+    sqlx::query("UPDATE games SET status = 'started' WHERE id = ?")
+        .bind(viewer.game_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn set_mission_state(
+    db: &mut SqliteConnection,
+    mission_id: i64,
+    mission_state: &str,
+) -> ApiResult<()> {
+    sqlx::query("UPDATE missions SET state = ? WHERE id = ?")
+        .bind(mission_state)
+        .bind(mission_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reopen {
+    /// Must match the game name, so nobody voids printed cards by accident.
+    confirm_name: String,
+}
+
+/// Undoes the draft. All codes are discarded and setup is unlocked again.
+pub async fn reopen(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(body): Json<Reopen>,
+) -> ApiResult<StatusCode> {
+    viewer.require_organiser()?;
+
+    let mut tx = state.db.begin().await?;
+    require_started(&mut tx, viewer.game_id).await?;
+    let name: String = sqlx::query_scalar("SELECT name FROM games WHERE id = ?")
+        .bind(viewer.game_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if name.to_lowercase() != body.confirm_name.trim().to_lowercase() {
+        return Err(ApiError::invalid("wrong_confirmation"));
+    }
+    for statement in [
+        "DELETE FROM assignments WHERE game_id = ?",
+        "UPDATE missions SET code = NULL, state = 'spare' WHERE game_id = ?",
+        "UPDATE games SET status = 'setup' WHERE id = ?",
+    ] {
+        sqlx::query(statement)
+            .bind(viewer.game_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct Swap {
+    code: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Swapped {
+    old_code: String,
+    new_code: String,
+}
+
+/// Replaces a card in play. The response is only a code, because the moderator
+/// asking may be the target.
+pub async fn swap(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(body): Json<Swap>,
+) -> ApiResult<Json<Swapped>> {
+    let old_code = body.code.trim().to_uppercase();
+
+    let mut tx = state.db.begin().await?;
+    require_started(&mut tx, viewer.game_id).await?;
+
+    let (old_id, mission_state): (i64, String) =
+        sqlx::query_as("SELECT id, state FROM missions WHERE game_id = ? AND code = ?")
+            .bind(viewer.game_id)
+            .bind(&old_code)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(ApiError::invalid("unknown_code"))?;
+    match mission_state.as_str() {
+        "active" => {}
+        "retired" => return Err(ApiError::conflict("code_already_swapped")),
+        _ => return Err(ApiError::conflict("code_not_in_play")),
+    }
+
+    let (assignment_id, target_id): (i64, i64) =
+        sqlx::query_as("SELECT id, target_id FROM assignments WHERE mission_id = ?")
+            .bind(old_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    let spares = missions_in_state(&mut tx, viewer.game_id, "spare").await?;
+    let new_id = draft::pick_replacement(target_id, &spares, &mut rand::rng())
+        .ok_or(ApiError::conflict("no_spare_left"))?;
+
+    sqlx::query("UPDATE assignments SET mission_id = ? WHERE id = ?")
+        .bind(new_id)
+        .bind(assignment_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO swaps (assignment_id, old_mission_id, new_mission_id, swapped_by)
+         VALUES (?, ?, ?, ?)",
+    )
+    .bind(assignment_id)
+    .bind(old_id)
+    .bind(new_id)
+    .bind(viewer.id)
+    .execute(&mut *tx)
+    .await?;
+    set_mission_state(&mut tx, old_id, "retired").await?;
+    set_mission_state(&mut tx, new_id, "active").await?;
+    let new_code: String = sqlx::query_scalar("SELECT code FROM missions WHERE id = ?")
+        .bind(new_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Json(Swapped { old_code, new_code }))
+}
+
+/// All cards, sorted by code so that their order says nothing about the circle.
+/// Targets come from the original draft, so a reprint matches the first print
+/// even after swaps.
+pub async fn cards_pdf(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> ApiResult<impl IntoResponse> {
+    let mut tx = state.db.begin().await?;
+    require_started(&mut tx, viewer.game_id).await?;
+    let cards: Vec<Card> = sqlx::query_as(
+        "SELECT m.code, m.text AS mission, p.name AS target FROM missions m
+         LEFT JOIN assignments a ON a.initial_mission_id = m.id
+         LEFT JOIN players p ON p.id = COALESCE(m.target_id, a.target_id)
+         WHERE m.game_id = ? ORDER BY m.code",
+    )
+    .bind(viewer.game_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    drop(tx);
+
+    let bytes = tokio::task::spawn_blocking(move || pdf::render(&cards))
+        .await
+        .map_err(anyhow::Error::from)??;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/pdf"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"missiekaarten.pdf\"",
+            ),
+        ],
+        bytes,
+    ))
+}

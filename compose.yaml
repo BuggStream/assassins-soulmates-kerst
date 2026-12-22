@@ -1,0 +1,15 @@
+services:
+  app:
+    build: .
+    image: assassins-kerst
+    restart: unless-stopped
+    environment:
+      CREATE_PASSWORD: ${CREATE_PASSWORD:?copy .env.example to .env and set a password}
+    ports:
+      # Local only: put your own HTTPS proxy in front.
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - data:/data
+
+volumes:
+  data:

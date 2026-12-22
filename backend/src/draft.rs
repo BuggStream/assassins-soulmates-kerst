@@ -1,0 +1,259 @@
+//! The game rules: who hunts whom, with which mission, under which code.
+//!
+//! Everything here is pure and takes its randomness as an argument, so the
+//! rules can be tested without a database.
+
+use std::collections::{HashMap, HashSet};
+
+use rand::{
+    Rng,
+    seq::{IndexedRandom, SliceRandom},
+};
+
+pub const MIN_PLAYERS: usize = 3;
+pub const CODE_LENGTH: usize = 4;
+
+/// Leaves out 0/O and 1/I/L, which are hard to tell apart in handwriting.
+const CODE_ALPHABET: &[u8] = b"23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+
+#[derive(Debug, Clone, Copy)]
+pub struct DraftPlayer {
+    pub id: i64,
+    pub is_moderator: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct DraftMission {
+    pub id: i64,
+    /// `None` for the general pool.
+    pub target_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Assignment {
+    pub holder_id: i64,
+    pub target_id: i64,
+    pub mission_id: i64,
+}
+
+/// What is still missing before a game can start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Readiness {
+    pub player_count: usize,
+    /// Moderators can see the general pool, so they need a mission of their own.
+    pub moderators_without_mission: Vec<i64>,
+    pub general_needed: usize,
+    pub general_available: usize,
+}
+
+impl Readiness {
+    pub fn check(players: &[DraftPlayer], missions: &[DraftMission]) -> Self {
+        let covered: HashSet<i64> = missions.iter().filter_map(|m| m.target_id).collect();
+        let (moderators, others): (Vec<&DraftPlayer>, Vec<&DraftPlayer>) = players
+            .iter()
+            .filter(|p| !covered.contains(&p.id))
+            .partition(|p| p.is_moderator);
+        Self {
+            player_count: players.len(),
+            moderators_without_mission: moderators.iter().map(|p| p.id).collect(),
+            general_needed: others.len(),
+            general_available: missions.iter().filter(|m| m.target_id.is_none()).count(),
+        }
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.player_count >= MIN_PLAYERS
+            && self.moderators_without_mission.is_empty()
+            && self.general_available >= self.general_needed
+    }
+}
+
+/// Puts all players in one random circle and gives each a mission for the next.
+/// Returns `None` when the game is not ready to start.
+pub fn draft<R: Rng>(
+    players: &[DraftPlayer],
+    missions: &[DraftMission],
+    rng: &mut R,
+) -> Option<Vec<Assignment>> {
+    if !Readiness::check(players, missions).is_ready() {
+        return None;
+    }
+
+    let mut circle: Vec<i64> = players.iter().map(|p| p.id).collect();
+    circle.shuffle(rng);
+
+    let mut personal: HashMap<i64, Vec<i64>> = HashMap::new();
+    let mut general: Vec<i64> = Vec::new();
+    for mission in missions {
+        match mission.target_id {
+            Some(target) => personal.entry(target).or_default().push(mission.id),
+            None => general.push(mission.id),
+        }
+    }
+    general.shuffle(rng);
+
+    circle
+        .iter()
+        .enumerate()
+        .map(|(i, &holder_id)| {
+            let target_id = circle[(i + 1) % circle.len()];
+            let mission_id = match personal.get(&target_id) {
+                Some(own) => *own.choose(rng)?,
+                None => general.pop()?,
+            };
+            Some(Assignment {
+                holder_id,
+                target_id,
+                mission_id,
+            })
+        })
+        .collect()
+}
+
+/// Picks a spare for `target_id`: one about them if possible, else a general one.
+pub fn pick_replacement<R: Rng>(
+    target_id: i64,
+    spares: &[DraftMission],
+    rng: &mut R,
+) -> Option<i64> {
+    let pick = |wanted: Option<i64>, rng: &mut R| {
+        let pool: Vec<i64> = spares
+            .iter()
+            .filter(|m| m.target_id == wanted)
+            .map(|m| m.id)
+            .collect();
+        pool.choose(rng).copied()
+    };
+    pick(Some(target_id), rng).or_else(|| pick(None, rng))
+}
+
+pub fn unique_codes<R: Rng>(count: usize, rng: &mut R) -> Vec<String> {
+    let mut seen = HashSet::with_capacity(count);
+    let mut codes = Vec::with_capacity(count);
+    while codes.len() < count {
+        let code: String = (0..CODE_LENGTH)
+            .map(|_| char::from(*CODE_ALPHABET.choose(rng).expect("alphabet is not empty")))
+            .collect();
+        if seen.insert(code.clone()) {
+            codes.push(code);
+        }
+    }
+    codes
+}
+
+#[cfg(test)]
+mod tests {
+    use rand::{SeedableRng, rngs::StdRng};
+
+    use super::*;
+
+    fn player(id: i64, is_moderator: bool) -> DraftPlayer {
+        DraftPlayer { id, is_moderator }
+    }
+
+    fn mission(id: i64, target_id: Option<i64>) -> DraftMission {
+        DraftMission { id, target_id }
+    }
+
+    /// Players 1 and 2 moderate; every third player has two personal missions.
+    fn setup(size: i64) -> (Vec<DraftPlayer>, Vec<DraftMission>) {
+        let players: Vec<_> = (1..=size).map(|id| player(id, id <= 2)).collect();
+        let mut missions = vec![];
+        for p in &players {
+            if p.is_moderator || p.id % 3 == 0 {
+                missions.push(mission(1000 + p.id, Some(p.id)));
+                missions.push(mission(2000 + p.id, Some(p.id)));
+            } else {
+                missions.push(mission(3000 + p.id, None));
+            }
+        }
+        (players, missions)
+    }
+
+    #[test]
+    fn draft_is_one_closed_circle_with_fitting_missions() {
+        for size in 3..=40 {
+            let (players, missions) = setup(size);
+            let targets: HashMap<i64, Option<i64>> =
+                missions.iter().map(|m| (m.id, m.target_id)).collect();
+            for seed in 0..50 {
+                let result = draft(&players, &missions, &mut StdRng::seed_from_u64(seed)).unwrap();
+                assert_eq!(result.len(), players.len());
+
+                let next: HashMap<i64, i64> =
+                    result.iter().map(|a| (a.holder_id, a.target_id)).collect();
+                let mut visited = HashSet::new();
+                let mut current = 1;
+                while visited.insert(current) {
+                    assert_ne!(next[&current], current);
+                    current = next[&current];
+                }
+                assert_eq!(current, 1);
+                assert_eq!(visited.len(), players.len());
+
+                let used: HashSet<i64> = result.iter().map(|a| a.mission_id).collect();
+                assert_eq!(used.len(), result.len());
+                let has_personal: HashSet<i64> = targets.values().flatten().copied().collect();
+                for a in &result {
+                    match targets[&a.mission_id] {
+                        Some(about) => assert_eq!(about, a.target_id),
+                        None => assert!(!has_personal.contains(&a.target_id)),
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn draft_varies_with_the_seed() {
+        let (players, missions) = setup(10);
+        let run = |seed| draft(&players, &missions, &mut StdRng::seed_from_u64(seed));
+        assert_eq!(run(1), run(1));
+        assert_ne!(run(1), run(2));
+    }
+
+    #[test]
+    fn readiness_reports_what_is_missing() {
+        let players = [player(1, true), player(2, true), player(3, false)];
+
+        let check = Readiness::check(&players, &[mission(1, Some(1))]);
+        assert_eq!(check.moderators_without_mission, vec![2]);
+        assert_eq!((check.general_needed, check.general_available), (1, 0));
+        assert!(!check.is_ready());
+
+        // A general mission does not count for a moderator.
+        let general = [
+            mission(1, Some(1)),
+            mission(2, None),
+            mission(3, None),
+            mission(4, None),
+        ];
+        assert!(!Readiness::check(&players, &general).is_ready());
+        assert!(draft(&players, &general, &mut StdRng::seed_from_u64(0)).is_none());
+
+        let complete = [mission(1, Some(1)), mission(2, Some(2)), mission(3, None)];
+        assert!(Readiness::check(&players, &complete).is_ready());
+        assert!(!Readiness::check(&players[..2], &complete).is_ready());
+    }
+
+    #[test]
+    fn replacement_prefers_personal_then_general_and_never_someone_elses() {
+        let mut rng = StdRng::seed_from_u64(0);
+        let spares = [mission(1, None), mission(2, Some(7)), mission(3, Some(8))];
+        for _ in 0..50 {
+            assert_eq!(pick_replacement(7, &spares, &mut rng), Some(2));
+            assert_eq!(pick_replacement(9, &spares, &mut rng), Some(1));
+        }
+        assert_eq!(pick_replacement(9, &spares[1..], &mut rng), None);
+    }
+
+    #[test]
+    fn codes_are_unique_and_readable() {
+        let codes = unique_codes(5000, &mut StdRng::seed_from_u64(0));
+        assert_eq!(codes.iter().collect::<HashSet<_>>().len(), 5000);
+        for code in codes {
+            assert_eq!(code.len(), CODE_LENGTH);
+            assert!(!code.contains(['0', 'O', '1', 'I', 'L']));
+        }
+    }
+}

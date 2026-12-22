@@ -1,0 +1,77 @@
+import { nl } from './nl.ts';
+import type { Game } from './types.ts';
+
+export class ApiError extends Error {
+	constructor(public code: string) {
+		super(nl.errors[code] ?? nl.errors.internal);
+	}
+}
+
+async function request(method: string, path: string, token?: string, body?: unknown) {
+	let response: Response;
+	try {
+		response = await fetch(`/api${path}`, {
+			method,
+			headers: {
+				...(token && { Authorization: `Bearer ${token}` }),
+				...(body !== undefined && { 'Content-Type': 'application/json' })
+			},
+			body: body === undefined ? undefined : JSON.stringify(body)
+		});
+	} catch {
+		throw new ApiError('offline');
+	}
+	if (!response.ok) {
+		const failure = await response.json().catch(() => null);
+		throw new ApiError(failure?.error ?? 'internal');
+	}
+	return response;
+}
+
+export async function createGame(
+	name: string,
+	organiserName: string,
+	password: string
+): Promise<string> {
+	const response = await request('POST', '/games', undefined, { name, organiserName, password });
+	return (await response.json()).token;
+}
+
+export interface MissionInput {
+	text: string;
+	targetId: number | null;
+}
+
+/** All calls a moderator can make with the secret from their link. */
+export function gameApi(token: string) {
+	const send = async (method: string, path: string, body?: unknown) => {
+		await request(method, path, token, body);
+	};
+	return {
+		load: async (): Promise<Game> => (await request('GET', '/game', token)).json(),
+		addPlayer: (name: string) => send('POST', '/players', { name }),
+		updatePlayer: (id: number, change: { name?: string; isModerator?: boolean }) =>
+			send('PATCH', `/players/${id}`, change),
+		deletePlayer: (id: number) => send('DELETE', `/players/${id}`),
+		addMission: (mission: MissionInput) => send('POST', '/missions', mission),
+		updateMission: (id: number, mission: MissionInput) => send('PATCH', `/missions/${id}`, mission),
+		deleteMission: (id: number) => send('DELETE', `/missions/${id}`),
+		start: () => send('POST', '/game/start'),
+		reopen: (confirmName: string) => send('POST', '/game/reopen', { confirmName }),
+		swap: async (code: string): Promise<{ oldCode: string; newCode: string }> =>
+			(await request('POST', '/game/swap', token, { code })).json(),
+		cards: async (): Promise<Blob> => (await request('GET', '/game/cards.pdf', token)).blob()
+	};
+}
+
+export type GameApi = ReturnType<typeof gameApi>;
+
+/** Runs an action and reports a failure as Dutch text; `null` means success. */
+export async function attempt(action: () => Promise<unknown>): Promise<string | null> {
+	try {
+		await action();
+		return null;
+	} catch (error) {
+		return error instanceof ApiError ? error.message : nl.errors.internal;
+	}
+}

@@ -1,0 +1,199 @@
+<script lang="ts">
+	import { attempt, type GameApi } from '#lib/api.ts';
+	import { nl } from '#lib/nl.ts';
+	import type { Game, Player } from '#lib/types.ts';
+
+	interface Props {
+		game: Game;
+		api: GameApi;
+		refresh: () => Promise<void>;
+	}
+	let { game, api, refresh }: Props = $props();
+
+	let newName = $state('');
+	let input = $state<HTMLInputElement>();
+	let editing = $state<{ id: number; name: string } | null>(null);
+	let busy = $state(false);
+	let error = $state<string | null>(null);
+	let copiedId = $state<number | null>(null);
+
+	const editable = $derived(game.me.isOrganiser && game.status === 'setup');
+	const canShare = typeof navigator.share === 'function';
+
+	async function run(action: () => Promise<unknown>) {
+		busy = true;
+		error = await attempt(action);
+		await refresh();
+		busy = false;
+		return error === null;
+	}
+
+	async function add(event: SubmitEvent) {
+		event.preventDefault();
+		if (await run(() => api.addPlayer(newName))) newName = '';
+		input?.focus();
+	}
+
+	async function rename(event: SubmitEvent) {
+		event.preventDefault();
+		if (!editing) return;
+		const { id, name } = editing;
+		if (await run(() => api.updatePlayer(id, { name }))) editing = null;
+	}
+
+	async function toggleModerator(player: Player, checkbox: HTMLInputElement) {
+		const isModerator = checkbox.checked;
+		if (isModerator || confirm(nl.players.confirmRevoke(player.name))) {
+			await run(() => api.updatePlayer(player.id, { isModerator }));
+		}
+		// Show what the server says, also after a refusal.
+		checkbox.checked = game.players.find((p) => p.id === player.id)?.isModerator ?? false;
+	}
+
+	function remove(player: Player) {
+		if (confirm(nl.players.confirmRemove(player.name))) run(() => api.deletePlayer(player.id));
+	}
+
+	const linkOf = (player: Player) => `${location.origin}/spel/${player.token}`;
+
+	async function copy(player: Player) {
+		try {
+			await navigator.clipboard.writeText(linkOf(player));
+			copiedId = player.id;
+			setTimeout(() => (copiedId = null), 2000);
+		} catch {
+			// Browsers only allow the clipboard on HTTPS and localhost.
+			prompt(nl.players.copyManually, linkOf(player));
+		}
+	}
+
+	function share(player: Player) {
+		const text = nl.players.shareText(player.name, game.name);
+		// Rejects when the user closes the share sheet, which is fine.
+		navigator.share({ text, url: linkOf(player) }).catch(() => {});
+	}
+</script>
+
+<section class="paper">
+	<h2>{nl.players.title(game.players.length)}</h2>
+	{#if game.me.isOrganiser}
+		<p class="notice">{nl.players.saveYourLink}</p>
+		<p class="muted">{nl.players.shareHint}</p>
+	{/if}
+	{#if game.status === 'started'}
+		<p class="muted">{nl.players.locked}</p>
+	{:else if !game.me.isOrganiser}
+		<p class="muted">{nl.players.readOnly}</p>
+	{/if}
+
+	{#if editable}
+		<form class="add" onsubmit={add}>
+			<label class="field">
+				{nl.players.newName}
+				<input
+					bind:this={input}
+					bind:value={newName}
+					required
+					maxlength="40"
+					autocomplete="off"
+					enterkeyhint="done"
+				/>
+			</label>
+			<button class="primary" disabled={busy}>{nl.players.add}</button>
+		</form>
+	{/if}
+	{#if error}<p class="notice error" role="alert">{error}</p>{/if}
+
+	<ul class="plain">
+		{#each game.players as player (player.id)}
+			<li>
+				{#if editing?.id === player.id}
+					<form class="add" onsubmit={rename}>
+						<label class="field">
+							{nl.players.newName}
+							<input bind:value={editing.name} required maxlength="40" autocomplete="off" />
+						</label>
+						<div class="row">
+							<button class="primary" disabled={busy}>{nl.save}</button>
+							<button type="button" onclick={() => (editing = null)}>{nl.cancel}</button>
+						</div>
+					</form>
+				{:else}
+					<div class="player">
+						<span class="name">
+							{player.name}
+							{#if player.id === game.me.id}<span class="muted">({nl.players.you})</span>{/if}
+						</span>
+						{#if player.isOrganiser}
+							<span class="muted">{nl.players.organiser}</span>
+						{:else if editable}
+							<label class="row">
+								<input
+									type="checkbox"
+									checked={player.isModerator}
+									disabled={busy}
+									onchange={(event) => toggleModerator(player, event.currentTarget)}
+								/>
+								{nl.players.moderator}
+							</label>
+						{:else if player.isModerator}
+							<span class="muted">{nl.players.moderator}</span>
+						{/if}
+					</div>
+					{#if player.token || editable}
+						<div class="row">
+							{#if player.token}
+								<button onclick={() => copy(player)}>
+									{copiedId === player.id ? nl.players.copied : nl.players.copyLink}
+								</button>
+								{#if canShare && player.id !== game.me.id}
+									<button onclick={() => share(player)}>{nl.players.shareLink}</button>
+								{/if}
+							{/if}
+							{#if editable}
+								<button
+									class="quiet"
+									onclick={() => (editing = { id: player.id, name: player.name })}
+								>
+									{nl.players.rename}
+								</button>
+								{#if !player.isOrganiser}
+									<button class="quiet" disabled={busy} onclick={() => remove(player)}>
+										{nl.remove}
+									</button>
+								{/if}
+							{/if}
+						</div>
+					{/if}
+				{/if}
+			</li>
+		{/each}
+	</ul>
+</section>
+
+<style>
+	.add {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: end;
+		gap: 0.5rem;
+	}
+
+	.add .field {
+		flex: 1 1 14rem;
+	}
+
+	.player {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1rem;
+		min-height: 2.25rem;
+	}
+
+	.name {
+		min-width: 0;
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+</style>
