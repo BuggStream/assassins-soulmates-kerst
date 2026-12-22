@@ -30,7 +30,7 @@
 
 <div class="heading">
 	{#if draft === null}
-		<div class="row">
+		<div class="row title">
 			<h1>{game.name}</h1>
 			{#if game.me.isOrganiser}
 				<button class="quiet" onclick={() => (draft = game.name)}>{nl.renameGame}</button>
@@ -61,13 +61,21 @@
 		color: var(--paper);
 	}
 
+	/* Lines up the text of the button with the name when it wraps below it. */
+	.title {
+		margin-left: -0.6rem;
+	}
+
+	h1 {
+		margin-left: 0.6rem;
+	}
+
 	button:not(.primary) {
 		border-color: var(--paper);
 		color: var(--paper);
 	}
 
 	button.quiet {
-		margin-left: -0.6rem;
 		border-color: transparent;
 	}
 
