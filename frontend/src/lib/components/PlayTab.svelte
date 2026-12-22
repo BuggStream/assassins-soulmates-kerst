@@ -41,14 +41,29 @@
 		event.preventDefault();
 		const victim = game.living.find((p) => p.id === victimId);
 		if (!victim || killerId === null) return;
-		const killer = game.living.find((p) => p.id === killerId);
+		const killer = [...game.living, ...game.out].find((p) => p.id === killerId);
+		// A kill that is reported late: the killer got caught in the meantime.
+		const late = game.out.some((p) => p.id === killerId);
 		if (!(await ask(nl.play.outConfirm(victim.name, killer?.name), nl.play.outSubmit))) return;
 		outResult = null;
-		outError = await run(() => api.eliminate(victim.id, killer?.id ?? null));
+		let { codes } = victim;
+		outError = await run(async () => {
+			if (!killer) {
+				// The message names this card, and it may have changed since the last refresh.
+				const latest = await api.load();
+				if (latest.status === 'started') {
+					codes = latest.living.find((p) => p.id === victim.id)?.codes ?? codes;
+				}
+			}
+			await api.eliminate(victim.id, killer?.id ?? null);
+		});
 		if (outError === null) {
-			outResult = killer
-				? nl.play.outDone(victim.name, killer.name)
-				: nl.play.stopDone(victim.name, victim.codes.at(-1) ?? '');
+			if (killer) {
+				const message = late ? nl.play.outDoneLate : nl.play.outDone;
+				outResult = message(victim.name, killer.name);
+			} else {
+				outResult = winner ? null : nl.play.stopDone(victim.name, codes.at(-1) ?? '');
+			}
 			victimId = null;
 			killerId = null;
 		}
@@ -99,6 +114,13 @@
 					{#each game.living.filter((p) => p.id !== victimId) as player (player.id)}
 						<option value={player.id}>{player.name}</option>
 					{/each}
+					{#if game.out.length > 0}
+						<optgroup label={nl.play.killersOut}>
+							{#each game.out as player (player.id)}
+								<option value={player.id}>{player.name}</option>
+							{/each}
+						</optgroup>
+					{/if}
 				</select>
 			</label>
 			<div>

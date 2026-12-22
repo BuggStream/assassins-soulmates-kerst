@@ -25,6 +25,16 @@ pub struct MissionBody {
     target_id: Option<i64>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissionUpdate {
+    text: String,
+    target_id: Option<i64>,
+    /// The mission as the moderator saw it, so that nobody overwrites a newer
+    /// edit without knowing.
+    seen: MissionBody,
+}
+
 /// Checks that the target is someone else in this game, and returns whether
 /// they are a moderator.
 async fn check_target(
@@ -77,7 +87,7 @@ pub async fn update(
     State(state): State<AppState>,
     viewer: Viewer,
     Path(id): Path<i64>,
-    Json(body): Json<MissionBody>,
+    Json(body): Json<MissionUpdate>,
 ) -> ApiResult<StatusCode> {
     let text = input::mission_text(&body.text)?;
 
@@ -91,12 +101,20 @@ pub async fn update(
             return Err(ApiError::conflict("moderator_saw_mission"));
         }
     }
-    sqlx::query("UPDATE missions SET text = ?, target_id = ? WHERE id = ?")
-        .bind(text)
-        .bind(body.target_id)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    let updated = sqlx::query(
+        "UPDATE missions SET text = ?, target_id = ?
+         WHERE id = ? AND text = ? AND target_id IS ?",
+    )
+    .bind(text)
+    .bind(body.target_id)
+    .bind(id)
+    .bind(body.seen.text)
+    .bind(body.seen.target_id)
+    .execute(&mut *tx)
+    .await?;
+    if updated.rows_affected() == 0 {
+        return Err(ApiError::conflict("mission_changed"));
+    }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

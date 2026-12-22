@@ -52,6 +52,17 @@ impl Progress {
         self.circle.len() - self.out.len() <= 1
     }
 
+    /// Whether a new report fits the earlier ones, see [`Circle::is_possible`].
+    pub fn allows(&self, victim_id: i64, killer_id: Option<i64>) -> bool {
+        let mut reports: Vec<_> = self
+            .eliminations
+            .iter()
+            .map(|e| (e.victim_id, e.killer_id))
+            .collect();
+        reports.push((victim_id, killer_id));
+        self.circle.is_possible(&reports)
+    }
+
     /// See [`Circle::card_holder`].
     pub fn card_holder(&self, target_id: i64) -> Option<i64> {
         self.circle.card_holder(target_id, &self.out)

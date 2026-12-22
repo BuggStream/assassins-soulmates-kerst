@@ -8,7 +8,7 @@
 		/** The mission being edited, or nothing for a new one. */
 		mission?: Mission;
 		/** Resolves to an error message, or `null` when saved. */
-		save: (mission: MissionInput) => Promise<string | null>;
+		save: (mission: MissionInput, seen: MissionInput) => Promise<string | null>;
 		cancel?: () => void;
 	}
 	let { game, mission, save, cancel }: Props = $props();
@@ -17,9 +17,9 @@
 
 	// Copied on purpose: a background refresh must not overwrite typing.
 	// svelte-ignore state_referenced_locally
-	let text = $state(mission?.text ?? '');
-	// svelte-ignore state_referenced_locally
-	let targetId = $state<number | null>(mission?.targetId ?? null);
+	const seen: MissionInput = { text: mission?.text ?? '', targetId: mission?.targetId ?? null };
+	let text = $state(seen.text);
+	let targetId = $state(seen.targetId);
 	let field = $state<HTMLTextAreaElement>();
 	let busy = $state(false);
 	let error = $state<string | null>(null);
@@ -35,7 +35,7 @@
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
 		busy = true;
-		error = await save({ text, targetId });
+		error = await save({ text, targetId }, seen);
 		busy = false;
 		if (error === null && !mission) {
 			text = '';

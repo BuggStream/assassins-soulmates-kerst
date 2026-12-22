@@ -39,8 +39,8 @@
 		return message;
 	}
 
-	async function update(id: number, mission: MissionInput) {
-		const message = await run(() => api.updateMission(id, mission));
+	async function update(id: number, mission: MissionInput, seen: MissionInput) {
+		const message = await run(() => api.updateMission(id, mission, seen));
 		if (message === null) editingId = null;
 		return message;
 	}
@@ -79,7 +79,7 @@
 					<MissionForm
 						{game}
 						{mission}
-						save={(changed) => update(mission.id, changed)}
+						save={(changed, seen) => update(mission.id, changed, seen)}
 						cancel={() => (editingId = null)}
 					/>
 				{:else}

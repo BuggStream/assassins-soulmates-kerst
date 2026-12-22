@@ -30,18 +30,19 @@ pub async fn create(
     require_started(&mut tx, viewer.game_id).await?;
     let progress = Progress::load(&mut tx, viewer.game_id).await?;
 
-    let involved = || [Some(body.victim_id), body.killer_id].into_iter().flatten();
-    if !involved().all(|id| progress.contains(id)) {
+    let mut involved = [Some(body.victim_id), body.killer_id].into_iter().flatten();
+    if !involved.all(|id| progress.contains(id)) {
         return Err(ApiError::invalid("unknown_player"));
     }
-    if involved().any(|id| progress.is_out(id)) {
+    if progress.is_out(body.victim_id) {
         return Err(ApiError::conflict("already_out"));
     }
     if progress.is_finished() {
         return Err(ApiError::conflict("game_finished"));
     }
-    // Only whoever holds the card about the victim can have killed them.
-    if body.killer_id.is_some() && body.killer_id != progress.card_holder(body.victim_id) {
+    // Only whoever held the card about the victim can have killed them. The
+    // killer may be out by now, when this kill is reported late.
+    if !progress.allows(body.victim_id, body.killer_id) {
         return Err(ApiError::conflict("wrong_killer"));
     }
 
@@ -59,8 +60,8 @@ pub async fn create(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Undoes the most recent elimination. Older ones are fixed, because later
-/// kills depend on them.
+/// Undoes the most recent report. Older ones are fixed, because later reports
+/// were checked against them.
 pub async fn delete(
     State(state): State<AppState>,
     viewer: Viewer,

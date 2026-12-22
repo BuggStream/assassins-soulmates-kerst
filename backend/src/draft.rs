@@ -151,6 +151,27 @@ impl Circle {
         }
         Some(holder)
     }
+
+    /// Whether these (victim, killer) reports can all be true, in whatever
+    /// order they really happened. Without a killer, the player simply stopped.
+    ///
+    /// Reports can come in late, so a killer may be reported out before their
+    /// own last kill is. Each victim may occur only once.
+    pub fn is_possible(&self, eliminations: &[(i64, Option<i64>)]) -> bool {
+        let mut left = eliminations.to_vec();
+        let mut out = HashSet::new();
+        // Replaying a report never blocks another one, so any order that works is fine.
+        while !left.is_empty() {
+            let next = left.iter().position(|&(victim, killer)| {
+                let has_kills_left = left.iter().any(|&(_, k)| k == Some(victim));
+                let fits = killer.is_none() || killer == self.card_holder(victim, &out);
+                !has_kills_left && fits
+            });
+            let Some(next) = next else { return false };
+            out.insert(left.swap_remove(next).0);
+        }
+        true
+    }
 }
 
 /// Picks a spare for `target_id`: one about them if possible, else a general one.
@@ -186,7 +207,7 @@ pub fn unique_codes<R: Rng>(count: usize, rng: &mut R) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use rand::{SeedableRng, rngs::StdRng};
+    use rand::{RngExt, SeedableRng, rngs::StdRng};
 
     use super::*;
 
@@ -314,6 +335,58 @@ mod tests {
             assert_eq!(hand, HashMap::from([(survivor, survivor)]));
         }
         assert_eq!(Circle::new([]).card_holder(1, &HashSet::new()), None);
+    }
+
+    /// Compares the rule with trying every order, moving the cards by hand.
+    #[test]
+    fn reports_are_possible_when_some_order_of_events_explains_them() {
+        type Report = (i64, Option<i64>);
+
+        fn explained(hand: &HashMap<i64, i64>, left: &[Report]) -> bool {
+            left.is_empty()
+                || left.iter().enumerate().any(|(i, &(victim, killer))| {
+                    let hunter = hand.iter().find(|(_, target)| **target == victim);
+                    let Some((&hunter, _)) = hunter else {
+                        return false;
+                    };
+                    if hunter == victim || killer.is_some_and(|k| k != hunter) {
+                        return false;
+                    }
+                    let mut hand = hand.clone();
+                    let next = hand.remove(&victim).unwrap();
+                    hand.insert(hunter, next);
+                    let mut left = left.to_vec();
+                    left.remove(i);
+                    explained(&hand, &left)
+                })
+        }
+
+        let mut rng = StdRng::seed_from_u64(0);
+        let (mut possible, mut impossible) = (0, 0);
+        for _ in 0..20_000 {
+            let size = rng.random_range(3..=6);
+            let hand: HashMap<i64, i64> = (0..size).map(|i| (i, (i + 1) % size)).collect();
+            let circle = Circle::new(hand.clone());
+            let mut victims: Vec<i64> = (0..size).collect();
+            victims.shuffle(&mut rng);
+            victims.truncate(rng.random_range(1..size as usize));
+            let reports: Vec<Report> = victims
+                .into_iter()
+                .map(|victim| {
+                    // Near predecessors, so that enough of the reports are possible.
+                    let killer = (victim + size - rng.random_range(1..=2)) % size;
+                    (victim, rng.random_bool(0.8).then_some(killer))
+                })
+                .collect();
+            let expected = explained(&hand, &reports);
+            assert_eq!(circle.is_possible(&reports), expected, "{size} {reports:?}");
+            *(if expected {
+                &mut possible
+            } else {
+                &mut impossible
+            }) += 1;
+        }
+        assert!(possible > 2000 && impossible > 2000);
     }
 
     #[test]

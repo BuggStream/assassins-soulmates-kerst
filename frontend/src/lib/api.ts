@@ -64,7 +64,9 @@ export function gameApi(token: string) {
 			send('PATCH', `/players/${id}`, change),
 		deletePlayer: (id: number) => send('DELETE', `/players/${id}`),
 		addMission: (mission: MissionInput) => send('POST', '/missions', mission),
-		updateMission: (id: number, mission: MissionInput) => send('PATCH', `/missions/${id}`, mission),
+		/** `seen` is the mission as it was when the edit began; the server refuses if it changed. */
+		updateMission: (id: number, mission: MissionInput, seen: MissionInput) =>
+			send('PATCH', `/missions/${id}`, { ...mission, seen }),
 		deleteMission: (id: number) => send('DELETE', `/missions/${id}`),
 		start: () => send('POST', '/game/start'),
 		reopen: (confirmName: string) => send('POST', '/game/reopen', { confirmName }),

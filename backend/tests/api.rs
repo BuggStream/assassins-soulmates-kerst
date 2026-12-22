@@ -233,7 +233,9 @@ async fn a_hidden_mission_behaves_like_a_missing_one() {
         .unwrap();
     for id in [hidden, 9999] {
         let path = format!("/missions/{id}");
-        let body = json!({ "text": "x", "targetId": null });
+        // Even someone who guesses the text learns nothing.
+        let seen = json!({ "text": "GEHEIM-ANNA", "targetId": game.id("Anna").await });
+        let body = json!({ "text": "x", "targetId": null, "seen": seen });
         game.app
             .patch(&path, &game.anna, body)
             .await
@@ -245,7 +247,9 @@ async fn a_hidden_mission_behaves_like_a_missing_one() {
     }
     // Other moderators can correct and remove it.
     let path = format!("/missions/{hidden}");
-    let body = json!({ "text": "beter", "targetId": game.id("Anna").await });
+    let anna = game.id("Anna").await;
+    let seen = json!({ "text": "GEHEIM-ANNA", "targetId": anna });
+    let body = json!({ "text": "beter", "targetId": anna, "seen": seen });
     game.app.patch(&path, &game.bram, body).await.ok();
     game.app.delete(&path, &game.bram).await.ok();
 }
@@ -266,15 +270,51 @@ async fn a_mission_cannot_become_a_secret_its_target_already_saw() {
     game.app.add_mission(&game.anna, "algemeen", None).await;
     let id = game.app.view(&game.bram).await["missions"][0]["id"].clone();
     let path = format!("/missions/{id}");
+    let edit = |target: i64| {
+        let seen = json!({ "text": "algemeen", "targetId": null });
+        json!({ "text": "x", "targetId": target, "seen": seen })
+    };
     game.app
-        .patch(&path, &game.bram, json!({ "text": "x", "targetId": anna }))
+        .patch(&path, &game.bram, edit(anna))
         .await
         .fails(StatusCode::CONFLICT, "moderator_saw_mission");
     let cees = game.id("Cees").await;
+    game.app.patch(&path, &game.bram, edit(cees)).await.ok();
+}
+
+#[tokio::test]
+async fn an_edit_never_overwrites_a_newer_one() {
+    let game = Game::new().await;
+    let cees = game.id("Cees").await;
+    game.app.add_mission(&game.anna, "eerst", None).await;
+    let id = game.app.view(&game.anna).await["missions"][0]["id"].clone();
+    let path = format!("/missions/{id}");
+    let edit = |text: &str, target: Option<i64>, seen: Value| json!({ "text": text, "targetId": target, "seen": seen });
+    let first = json!({ "text": "eerst", "targetId": null });
+
+    // Bram only changes the target; Anna still has the old version open.
+    let body = edit("eerst", Some(cees), first.clone());
+    game.app.patch(&path, &game.bram, body).await.ok();
     game.app
-        .patch(&path, &game.bram, json!({ "text": "x", "targetId": cees }))
+        .patch(&path, &game.anna, edit("nieuw", None, first))
         .await
-        .ok();
+        .fails(StatusCode::CONFLICT, "mission_changed");
+    let mission = game.app.view(&game.anna).await["missions"][0].clone();
+    assert_eq!(mission["text"], "eerst");
+    assert_eq!(mission["targetId"], cees);
+
+    let seen = json!({ "text": "eerst", "targetId": cees });
+    let body = edit("nieuw", None, seen);
+    game.app.patch(&path, &game.anna, body).await.ok();
+}
+
+#[tokio::test]
+async fn oversized_requests_are_refused() {
+    let app = TestApp::new().await;
+    let reply = app
+        .post("/games", "", json!({ "name": "x".repeat(70_000) }))
+        .await;
+    assert_eq!(reply.status, StatusCode::PAYLOAD_TOO_LARGE);
 }
 
 #[tokio::test]
@@ -645,9 +685,12 @@ async fn eliminations_move_cards_along_the_circle_until_one_is_left() {
     let card_c = game.code_against(c).await;
     game.eliminate(b, Some(a)).await.ok();
     game.eliminate(b, None).await.fails(conflict, "already_out");
-    game.eliminate(c, Some(b))
-        .await
-        .fails(conflict, "already_out");
+    // d never held the card about c, and b can't come back for d.
+    for (victim, killer) in [(c, d), (d, b)] {
+        game.eliminate(victim, Some(killer))
+            .await
+            .fails(conflict, "wrong_killer");
+    }
 
     // Player a now holds b's old card, about c.
     let view = game.app.view(&game.anna).await;
@@ -669,6 +712,37 @@ async fn eliminations_move_cards_along_the_circle_until_one_is_left() {
     game.eliminate(a, None)
         .await
         .fails(conflict, "game_finished");
+}
+
+#[tokio::test]
+async fn a_kill_can_be_reported_after_its_killer_is_out() {
+    let game = Game::new().await;
+    game.fill().await;
+    game.start().await;
+    let order = circle(&game).await;
+    let [a, b, c, d] = [&order[0], &order[1], &order[2], &order[3]].map(String::as_str);
+    let card_d = game.code_against(d).await;
+
+    // b killed c, and then a killed b, but a was the first to report.
+    game.eliminate(b, Some(a)).await.ok();
+    let before = game.app.view(&game.anna).await;
+    game.eliminate(c, Some(b)).await.ok();
+
+    // b keeps the kill, while a holds the card that came from c.
+    let board = game.dashboard().await;
+    let mut scores = [
+        json!({ "name": a, "kills": 1, "out": false }),
+        json!({ "name": b, "kills": 1, "out": true }),
+    ];
+    scores.sort_by_key(|s| s["name"].as_str().unwrap().to_owned());
+    assert_eq!(board["leaderboard"], json!(scores));
+    let view = game.app.view(&game.anna).await;
+    let living = view["living"].as_array().unwrap();
+    let holder = living.iter().find(|p| p["name"] == a).unwrap();
+    assert_eq!(holder["codes"], json!([card_d]));
+
+    game.undo(c).await.ok();
+    assert_eq!(game.app.view(&game.anna).await, before);
 }
 
 #[tokio::test]

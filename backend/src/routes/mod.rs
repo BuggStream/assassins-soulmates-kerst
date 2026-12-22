@@ -4,23 +4,30 @@ pub mod games;
 pub mod missions;
 pub mod players;
 
-use std::path::Path;
+use std::{path::Path, time::Duration};
 
 use axum::{
     Router,
-    http::{HeaderName, HeaderValue, header},
+    extract::DefaultBodyLimit,
+    http::{HeaderName, HeaderValue, StatusCode, header},
     routing::{delete, get, patch, post},
 };
 use sqlx::SqliteConnection;
 use tower_http::{
     services::{ServeDir, ServeFile},
     set_header::SetResponseHeaderLayer,
+    timeout::TimeoutLayer,
 };
 
 use crate::{
     AppState,
     error::{ApiError, ApiResult},
 };
+
+/// Plenty for the largest request, a list of 200 names.
+const MAX_BODY_BYTES: usize = 64 * 1024;
+/// Drops clients that never finish their request. Long enough for a big PDF.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The API under `/api`, and the built frontend for every other path.
 pub fn app(state: AppState, static_dir: &Path) -> Router {
@@ -76,6 +83,11 @@ fn api() -> Router<AppState> {
             patch(missions::update).delete(missions::delete),
         )
         .fallback(async || ApiError::NOT_FOUND)
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            REQUEST_TIMEOUT,
+        ))
         .layer(SetResponseHeaderLayer::overriding(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store"),

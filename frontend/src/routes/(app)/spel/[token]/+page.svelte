@@ -65,6 +65,10 @@
 
 	// Other moderators work on the same game, so keep the screen up to date.
 	$effect(() => {
+		// After copying a game, never show the old one under the link of the new one.
+		game = null;
+		failure = null;
+		chosen = null;
 		refresh();
 		const timer = setInterval(refreshIfVisible, REFRESH_MS);
 		return () => clearInterval(timer);

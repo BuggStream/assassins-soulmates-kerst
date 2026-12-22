@@ -20,13 +20,13 @@ The app handles the setup (players, missions, the random draw and printable card
 cp .env.example .env
 ```
 
-Set `CREATE_PASSWORD` in `.env`, then:
+Set `CREATE_PASSWORD` in `.env` to a long random password, then:
 
 ```bash
 docker compose up -d --build
 ```
 
-The app listens on `127.0.0.1:8080`. Put your own HTTPS proxy in front of it.
+The app listens on `127.0.0.1:8080`. Put your own HTTPS proxy in front of it. Don't expose the app directly: it closes requests that stall halfway after 30 seconds, but leaves connections that never send complete headers to the proxy.
 
 **The links are the only login.** Anyone who has a `/spel/...` link can use it, so always use HTTPS and keep paths under `/spel/` out of your proxy's access logs.
 
@@ -62,7 +62,7 @@ Preferably have someone who isn't playing do steps 6 and 7, since the PDF contai
 
 ### During the game
 
-**Reporting an elimination:** a moderator picks who is out and who did it. The app refuses a combination that doesn't match the draw. If someone stops playing, choose "Niemand" instead: nobody scores, and the card list shows which player now needs their card. Only the latest report can be undone.
+**Reporting an elimination:** a moderator picks who is out and who did it. The app refuses a combination that doesn't match the draw. A kill may be reported late, also when the killer has been caught since: they are listed separately under "Door wie?". If someone stops playing, choose "Niemand" instead: nobody scores, and the card list shows which player now needs their card. Only the latest report can be undone.
 
 **Dashboard:** open the link under "Scorebord" on a TV or tablet. It updates itself and shows the leaderboard, who is still in, who is out and a short summary of the rules. It contains no secrets and gives no access to anything else.
 
@@ -89,7 +89,8 @@ Players who are not moderators only see the dashboard.
 - Any moderator can download the PDF, which reveals everything.
 - The organiser has all moderator links, and could open someone else's view.
 - A moderator who is the target of a swapped mission may get a general mission they recognise if there is no personal spare left.
-- The check on eliminations can confirm a guess about who hunts whom. Moderators are trusted not to use it that way.
+- The check on eliminations can confirm a guess about who hunts whom. So can reporting that someone stopped and undoing it, which briefly shows who inherits their card. Moderators are trusted not to use it that way.
+- After 10 wrong passwords within a minute, nobody can create a new game until a minute has passed. Existing games keep working.
 
 ## Development
 

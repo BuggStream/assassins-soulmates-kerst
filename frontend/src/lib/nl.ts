@@ -137,6 +137,7 @@ export const nl = {
 		killer: 'Door wie?',
 		choose: 'Kies een speler',
 		nobody: 'Niemand, deze speler stopt ermee',
+		killersOut: 'Zelf inmiddels uitgeschakeld',
 		outSubmit: 'Melden',
 		outConfirm: (victim: string, killer?: string) =>
 			killer
@@ -144,6 +145,8 @@ export const nl = {
 				: `${victim} stopt met het spel. Klopt dat?`,
 		outDone: (victim: string, killer: string) =>
 			`Genoteerd. ${killer} neemt de kaart van ${victim} over.`,
+		outDoneLate: (victim: string, killer: string) =>
+			`Genoteerd. ${killer} was zelf al uit het spel, maar krijgt de uitschakeling van ${victim} erbij. Kijk bij Kaarten wie nu welke kaart heeft.`,
 		stopDone: (victim: string, code: string) =>
 			`Genoteerd. De kaart van ${victim} (${code}) gaat naar de speler die op ${victim} jaagde. Kijk bij Kaarten wie nu code ${code} heeft.`,
 		outList: (n: number) => count(n, 'speler uitgeschakeld', 'spelers uitgeschakeld'),
@@ -242,6 +245,8 @@ export const nl = {
 		organiser_is_fixed: 'De organisator kan niet worden verwijderd en blijft moderator.',
 		mission_empty: 'Schrijf eerst een missie.',
 		mission_too_long: 'Deze missie is te lang (maximaal 280 tekens).',
+		mission_changed:
+			'Iemand anders heeft deze missie intussen gewijzigd. Annuleer en bewerk de nieuwe versie.',
 		mission_about_self: 'Je kunt geen missie over jezelf schrijven.',
 		moderator_saw_mission:
 			'Deze speler is moderator en kon de missie al lezen. Schrijf een nieuwe missie over deze speler.',
@@ -257,7 +262,7 @@ export const nl = {
 		already_out: 'Deze speler is al uit het spel.',
 		game_finished: 'Het spel is afgelopen: er is nog maar één speler over.',
 		wrong_killer:
-			'Dit klopt niet met de loting: deze speler had het slachtoffer niet als doelwit. Controleer beide namen.',
+			'Dit klopt niet met de loting: deze speler had het slachtoffer niet als doelwit. Controleer beide namen. Is er nog een eerdere uitschakeling niet gemeld? Meld die dan eerst.',
 		not_latest: 'Je kunt alleen de laatste uitschakeling ongedaan maken.',
 		code_not_in_play: 'Dit is een reservekaart. Die is niet in het spel.',
 		no_spare_left: 'Er is geen reservekaart meer die bij dit doelwit past.',
