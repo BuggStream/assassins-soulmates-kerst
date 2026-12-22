@@ -1,5 +1,5 @@
 import { nl } from './nl.ts';
-import type { Dashboard, Game } from './types.ts';
+import type { Dashboard, Game, GameDetails, GameSummary } from './types.ts';
 
 export class ApiError extends Error {
 	constructor(public code: string) {
@@ -83,6 +83,23 @@ export function gameApi(token: string) {
 }
 
 export type GameApi = ReturnType<typeof gameApi>;
+
+/** Returns the secret for `adminApi`. It expires, and then calls fail with `logged_out`. */
+export async function logInAsAdmin(password: string): Promise<string> {
+	return (await (await request('POST', '/admin/session', undefined, { password })).json()).token;
+}
+
+export function adminApi(token: string) {
+	return {
+		games: async (): Promise<GameSummary[]> => (await request('GET', '/admin/games', token)).json(),
+		game: async (key: string): Promise<GameDetails> =>
+			(await request('GET', `/admin/games/${key}`, token)).json(),
+		deleteGame: (key: string) => request('DELETE', `/admin/games/${key}`, token),
+		logOut: () => request('DELETE', '/admin/session', token)
+	};
+}
+
+export type AdminApi = ReturnType<typeof adminApi>;
 
 /** Runs an action and reports a failure as Dutch text; `null` means success. */
 export async function attempt(action: () => Promise<unknown>): Promise<string | null> {

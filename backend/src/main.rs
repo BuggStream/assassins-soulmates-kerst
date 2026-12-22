@@ -13,6 +13,11 @@ async fn main() -> anyhow::Result<()> {
 
     let password = env::var("CREATE_PASSWORD").unwrap_or_default();
     ensure!(!password.is_empty(), "CREATE_PASSWORD must be set");
+    let admin_password = env::var("ADMIN_PASSWORD").ok().filter(|p| !p.is_empty());
+    ensure!(
+        admin_password.as_ref() != Some(&password),
+        "ADMIN_PASSWORD must differ from CREATE_PASSWORD"
+    );
     let database = PathBuf::from(env::var("DATABASE_PATH").unwrap_or("kerst.db".into()));
     let static_dir = PathBuf::from(env::var("STATIC_DIR").unwrap_or("../frontend/build".into()));
     let port: u16 = env::var("PORT")
@@ -23,7 +28,8 @@ async fn main() -> anyhow::Result<()> {
     let db = open_database(&database)
         .await
         .with_context(|| format!("could not open database {}", database.display()))?;
-    let app = routes::app(AppState::new(db.clone(), password), &static_dir);
+    let state = AppState::new(db.clone(), password, admin_password);
+    let app = routes::app(state, &static_dir);
 
     let listener = TcpListener::bind(("0.0.0.0", port)).await?;
     tracing::info!("listening on port {port}");

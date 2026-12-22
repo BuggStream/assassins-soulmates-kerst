@@ -239,6 +239,34 @@ export const nl = {
 		badLink: 'Dit scorebord bestaat niet. Vraag een moderator om de juiste link.'
 	},
 
+	admin: {
+		title: 'Alle spellen',
+		intro: 'Dit deel is alleen voor de beheerder van deze website.',
+		password: 'Beheerderswachtwoord',
+		logIn: 'Inloggen',
+		logOut: 'Uitloggen',
+		spoilers:
+			'Speel je zelf mee? Open je eigen spel dan niet: je ziet meteen alle missies en doelwitten, ook die over jou. Verwijderen kan zonder het spel te openen.',
+		empty: 'Er zijn nog geen spellen.',
+		status: { setup: 'In voorbereiding', started: 'Bezig', finished: 'Afgelopen' },
+		created: (at: string) =>
+			`gemaakt op ${new Date(at).toLocaleDateString('nl', { dateStyle: 'long' })}`,
+		counts: (game: { players: number; missions: number; out: number }) =>
+			`${count(game.players, 'speler', 'spelers')}, ${count(game.missions, 'missie', 'missies')}` +
+			(game.out > 0 ? `, ${game.out} uitgeschakeld` : ''),
+		confirmRemove: (name: string) =>
+			`"${name}" definitief verwijderen? Alle spelers, missies en links van dit spel verdwijnen. Dit kan niet ongedaan worden gemaakt.`,
+		hunts: (name: string) => `Jaagt op ${name}:`,
+		killedBy: (name: string) => `Uitgeschakeld door ${name}`,
+		stopped: 'Gestopt',
+		missionState: {
+			spare: 'reserve',
+			inPlay: 'in het spel',
+			done: 'klaar',
+			swapped: 'omgeruild'
+		}
+	},
+
 	errors: {
 		offline: 'Geen verbinding met de server. Probeer het zo nog eens.',
 		internal: 'Er ging iets mis. Probeer het zo nog eens.',
@@ -246,6 +274,8 @@ export const nl = {
 		organiser_only: 'Alleen de organisator kan dit doen.',
 		not_found: 'Dit bestaat niet meer. Misschien heeft iemand anders het verwijderd.',
 		wrong_password: 'Het wachtwoord klopt niet.',
+		admin_disabled: 'Het beheer staat uit. Stel op de server eerst een ADMIN_PASSWORD in.',
+		logged_out: 'Je bent niet meer ingelogd. Vul het wachtwoord opnieuw in.',
 		too_many_attempts: 'Te veel pogingen. Wacht een minuut en probeer het opnieuw.',
 		name_empty: 'Vul een naam in.',
 		name_too_long: 'Deze naam is te lang (maximaal 40 tekens).',

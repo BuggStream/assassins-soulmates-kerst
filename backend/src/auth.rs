@@ -1,5 +1,5 @@
 //! There are no accounts: the secret in a link identifies a moderator, or gives
-//! read access to one dashboard.
+//! read access to one dashboard. The admin logs in with a password.
 
 use axum::{
     extract::FromRequestParts,
@@ -56,6 +56,25 @@ impl FromRequestParts<AppState> for DashboardGame {
             .await?
             .map(Self)
             .ok_or(ApiError::UNAUTHORIZED)
+    }
+}
+
+/// Somebody who logged in with the admin password.
+pub struct Admin {
+    pub token: String,
+}
+
+impl FromRequestParts<AppState> for Admin {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        bearer_token(parts)
+            .ok()
+            .filter(|token| state.admin_gate.is_logged_in(token))
+            .map(|token| Self {
+                token: token.to_owned(),
+            })
+            .ok_or(ApiError::LOGGED_OUT)
     }
 }
 

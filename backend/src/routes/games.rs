@@ -1,57 +1,17 @@
-use std::{
-    collections::HashMap,
-    sync::Mutex,
-    time::{Duration, Instant},
-};
+use std::collections::HashMap;
 
 use anyhow::Context;
 use axum::{Json, extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
-use subtle::ConstantTimeEq;
 
 use super::require_started;
 use crate::{
     AppState,
     auth::{Viewer, new_token},
-    error::{ApiError, ApiResult},
+    error::ApiResult,
     input,
 };
-
-const MAX_FAILURES: usize = 10;
-const FAILURE_WINDOW: Duration = Duration::from_secs(60);
-
-/// Guards game creation with the shared password. The limit is global rather
-/// than per address, because behind a proxy every request has the same one.
-pub struct CreateGate {
-    password: String,
-    failures: Mutex<Vec<Instant>>,
-}
-
-impl CreateGate {
-    pub fn new(password: String) -> Self {
-        Self {
-            password,
-            failures: Mutex::default(),
-        }
-    }
-
-    fn check(&self, attempt: &str) -> ApiResult<()> {
-        let mut failures = self.failures.lock().expect("lock is never poisoned");
-        failures.retain(|at| at.elapsed() < FAILURE_WINDOW);
-        if failures.len() >= MAX_FAILURES {
-            return Err(ApiError::Client(
-                StatusCode::TOO_MANY_REQUESTS,
-                "too_many_attempts",
-            ));
-        }
-        if bool::from(self.password.as_bytes().ct_eq(attempt.as_bytes())) {
-            return Ok(());
-        }
-        failures.push(Instant::now());
-        Err(ApiError::Client(StatusCode::FORBIDDEN, "wrong_password"))
-    }
-}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

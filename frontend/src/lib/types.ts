@@ -58,3 +58,37 @@ export interface Dashboard {
 	leaderboard: { name: string; kills: number; out: boolean }[];
 	winner: string | null;
 }
+
+/** One row in the admin panel. */
+export interface GameSummary {
+	key: string;
+	name: string;
+	status: 'setup' | 'started' | 'finished';
+	createdAt: string;
+	players: number;
+	missions: number;
+	out: number;
+}
+
+/** Everything in a game, for the admin only. */
+export interface GameDetails {
+	players: {
+		name: string;
+		isModerator: boolean;
+		isOrganiser: boolean;
+		isOut: boolean;
+		/** Somebody who is out without a killer simply stopped. */
+		killer: string | null;
+		kills: number;
+		card: { target: string; mission: string; code: string } | null;
+	}[];
+	missions: {
+		text: string;
+		/** `null` for a general mission without a target so far. */
+		target: string | null;
+		author: string | null;
+		/** Exists only once the game has started. */
+		code: string | null;
+		state: 'spare' | 'inPlay' | 'done' | 'swapped';
+	}[];
+}

@@ -17,6 +17,7 @@ pub enum ApiError {
 
 impl ApiError {
     pub const UNAUTHORIZED: Self = Self::Client(StatusCode::UNAUTHORIZED, "invalid_link");
+    pub const LOGGED_OUT: Self = Self::Client(StatusCode::UNAUTHORIZED, "logged_out");
     pub const FORBIDDEN: Self = Self::Client(StatusCode::FORBIDDEN, "organiser_only");
     /// Also used for missions the viewer may not know about.
     pub const NOT_FOUND: Self = Self::Client(StatusCode::NOT_FOUND, "not_found");

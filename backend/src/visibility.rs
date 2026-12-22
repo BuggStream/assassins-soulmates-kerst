@@ -8,7 +8,7 @@
 //! mission a moderator changes is looked up with [`find_visible_mission`].
 //!
 //! The dashboard hangs on a public screen. [`dashboard_view`] gives it names
-//! and kills only.
+//! and kills only. The admin panel shows everything, see `routes/admin.rs`.
 
 use std::collections::HashMap;
 
