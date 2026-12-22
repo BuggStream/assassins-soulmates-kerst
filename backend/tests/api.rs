@@ -981,9 +981,6 @@ async fn a_copy_has_the_same_players_and_missions_but_no_trace_of_the_draw() {
     game.eliminate(&order[1], Some(&order[0])).await.ok();
     let old_before = game.app.view(&game.anna).await;
 
-    copy(&game.bram)
-        .await
-        .fails(StatusCode::FORBIDDEN, "organiser_only");
     let reply = copy(&game.anna).await;
     assert_eq!(reply.status, StatusCode::CREATED);
     let created = reply.json();
@@ -1045,6 +1042,54 @@ async fn a_copy_has_the_same_players_and_missions_but_no_trace_of_the_draw() {
         .into_iter()
         .collect();
     assert_eq!(tokens.len(), 2);
+}
+
+#[tokio::test]
+async fn a_moderator_who_copies_a_game_becomes_the_organiser_of_the_copy() {
+    let game = Game::new().await;
+    game.fill().await;
+    let hidden = game.app.view(&game.bram).await["hiddenAboutMe"].clone();
+    game.start().await;
+    let old_before = game.app.view(&game.anna).await;
+
+    let reply = game
+        .app
+        .post("/game/copy", &game.bram, json!({ "name": "Revanche" }))
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED);
+    let created = reply.json();
+    let bram = created["token"].as_str().unwrap();
+    assert_ne!(bram, game.bram);
+
+    let new = game.app.view(bram).await;
+    assert_eq!(new["me"]["name"], "Bram");
+    assert_eq!(new["me"]["isOrganiser"], true);
+    // Being the organiser does not reveal the missions about yourself.
+    assert_ne!(hidden, 0);
+    assert_eq!(new["hiddenAboutMe"], hidden);
+    for mission in new["missions"].as_array().unwrap() {
+        assert_ne!(mission["targetId"], new["me"]["id"]);
+    }
+    let organisers = new["players"].as_array().unwrap().iter();
+    assert_eq!(organisers.filter(|p| p["isOrganiser"] == true).count(), 1);
+
+    // The old organiser is an ordinary moderator there, with a link to share.
+    let anna = player(&new, "Anna");
+    assert_eq!(anna["isModerator"], true);
+    let anna = anna["token"].as_str().unwrap();
+    let rename = json!({ "name": "x" });
+    game.app
+        .patch("/game", anna, rename.clone())
+        .await
+        .fails(StatusCode::FORBIDDEN, "organiser_only");
+    game.app.patch("/game", bram, rename.clone()).await.ok();
+
+    // Nothing changes in the old game, where Bram is still no organiser.
+    assert_eq!(game.app.view(&game.anna).await, old_before);
+    game.app
+        .patch("/game", &game.bram, rename)
+        .await
+        .fails(StatusCode::FORBIDDEN, "organiser_only");
 }
 
 #[tokio::test]

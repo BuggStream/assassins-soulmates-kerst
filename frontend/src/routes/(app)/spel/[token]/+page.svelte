@@ -20,11 +20,9 @@
 	let chosen = $state<Tab | null>(null);
 
 	const tabs = $derived<Tab[]>(
-		game?.status !== 'started'
-			? ['players', 'missions', 'start']
-			: game.me.isOrganiser
-				? ['play', 'cards', 'players', 'manage']
-				: ['play', 'cards', 'players']
+		game?.status === 'started'
+			? ['play', 'cards', 'players', 'manage']
+			: ['players', 'missions', 'start']
 	);
 	// Until somebody is out, handing out the cards is what matters.
 	const fallback = $derived<Tab>(

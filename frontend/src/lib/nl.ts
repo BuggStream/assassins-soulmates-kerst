@@ -193,6 +193,7 @@ export const nl = {
 		copyTitle: 'Nieuw spel op basis van dit spel',
 		copyHint:
 			'Maak een kopie met dezelfde spelers, moderators en missies. In de kopie kun je alles weer aanpassen en opnieuw loten. Dit spel blijft gewoon bestaan.',
+		copyOrganiser: 'Jij wordt de organisator van de kopie.',
 		copyLinks: 'De kopie heeft nieuwe links, ook voor jou. Bewaar die van jou meteen.',
 		copyName: 'Naam van het nieuwe spel',
 		copySubmit: 'Kopie maken',
