@@ -212,7 +212,8 @@ export const nl = {
 			'Gelukt? Dan ligt je doelwit eruit en krijg jij die kaart, met je volgende missie en doelwit.',
 			'Meld elke uitschakeling bij een moderator.',
 			'Is je missie echt onhaalbaar? Vraag een moderator om een andere.',
-			'Wie als laatste overblijft, wint.'
+			'Wie als laatste overblijft, wint.',
+			'Is de tijd om? Dan wint wie de meeste doelwitten heeft uitgeschakeld.'
 		],
 		winner: (name: string) => `${name} wint!`,
 		winnerHint: 'De laatste agent die overblijft.',

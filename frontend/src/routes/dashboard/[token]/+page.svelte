@@ -6,7 +6,7 @@
 
 	const REFRESH_MS = 5_000;
 	/** Longer leaderboards use two columns, so they still fit on a TV. */
-	const ONE_COLUMN = 10;
+	const ONE_COLUMN = 9;
 
 	let board = $state.raw<Dashboard | null>(null);
 	let loadedAt = $state<Date | null>(null);
@@ -327,6 +327,8 @@
 
 		.columns .rules {
 			grid-column: auto;
+			font-size: 0.92em;
+			line-height: 1.4;
 		}
 
 		.gone li:not(.empty) {
@@ -335,7 +337,7 @@
 		}
 
 		.columns.even {
-			grid-template-columns: minmax(0, 6fr) minmax(0, 5fr) minmax(0, 4fr);
+			grid-template-columns: minmax(0, 11fr) minmax(0, 9fr) minmax(0, 9fr);
 		}
 	}
 
