@@ -48,7 +48,7 @@ impl Reply {
 impl TestApp {
     async fn new() -> Self {
         let db = open_memory_database().await.unwrap();
-        let state = AppState::new(db.clone(), "kerst".into());
+        let state = AppState::new(db.clone(), "kerst".into(), Some("baas".into()));
         Self {
             router: routes::app(state, Path::new("does-not-exist")),
             db,
@@ -1144,4 +1144,210 @@ async fn importing_players_skips_duplicates_and_is_all_or_nothing() {
     import(&game.anna, json!(["Laat"]))
         .await
         .fails(StatusCode::CONFLICT, "already_started");
+}
+
+impl TestApp {
+    async fn admin(&self) -> String {
+        let session = self
+            .post("/admin/session", "", json!({ "password": "baas" }))
+            .await
+            .ok()
+            .json();
+        session["token"].as_str().unwrap().to_owned()
+    }
+
+    async fn count(&self, table: &str) -> i64 {
+        let query = sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}"));
+        sqlx::query_scalar(query).fetch_one(&self.db).await.unwrap()
+    }
+}
+
+#[tokio::test]
+async fn the_admin_panel_needs_its_own_password() {
+    let game = Game::new().await;
+    let app = &game.app;
+    let key = format!("/admin/games/{}", game.dashboard_token().await);
+    let unauthorized = StatusCode::UNAUTHORIZED;
+
+    // Links into a game open nothing here.
+    for token in ["", "fout", &game.anna, &game.dashboard_token().await] {
+        app.get("/admin/games", token)
+            .await
+            .fails(unauthorized, "logged_out");
+        app.get(&key, token).await.fails(unauthorized, "logged_out");
+        app.delete(&key, token)
+            .await
+            .fails(unauthorized, "logged_out");
+    }
+
+    let admin = app.admin().await;
+    app.get("/admin/games", &admin).await.ok();
+    app.get("/game", &admin)
+        .await
+        .fails(unauthorized, "invalid_link");
+    app.delete("/admin/session", &admin).await.ok();
+    app.get("/admin/games", &admin)
+        .await
+        .fails(unauthorized, "logged_out");
+
+    // The password for new games is not good enough.
+    for _ in 0..10 {
+        app.post("/admin/session", "", json!({ "password": "kerst" }))
+            .await
+            .fails(StatusCode::FORBIDDEN, "wrong_password");
+    }
+    app.post("/admin/session", "", json!({ "password": "baas" }))
+        .await
+        .fails(StatusCode::TOO_MANY_REQUESTS, "too_many_attempts");
+    // That doesn't stop anyone from creating a game.
+    let body = json!({ "name": "Kerst", "organiserName": "Anna", "password": "kerst" });
+    app.post("/games", "", body).await.ok();
+}
+
+#[tokio::test]
+async fn without_an_admin_password_nobody_gets_in() {
+    let db = open_memory_database().await.unwrap();
+    let app = TestApp {
+        router: routes::app(
+            AppState::new(db.clone(), "kerst".into(), None),
+            Path::new("does-not-exist"),
+        ),
+        db,
+    };
+    for password in ["", "kerst"] {
+        app.post("/admin/session", "", json!({ "password": password }))
+            .await
+            .fails(StatusCode::FORBIDDEN, "admin_disabled");
+    }
+}
+
+#[tokio::test]
+async fn the_admin_sees_every_game_and_everything_in_it() {
+    let game = Game::new().await;
+    game.fill().await;
+    let admin = game.app.admin().await;
+    let key = game.dashboard_token().await;
+    let path = format!("/admin/games/{key}");
+    let summary = async || game.app.get("/admin/games", &admin).await.ok().json()[0].clone();
+    let details = async || game.app.get(&path, &admin).await.ok().json();
+
+    let before = summary().await;
+    assert_eq!(before["key"], key);
+    assert_eq!(before["name"], "Kerst 2026");
+    assert_eq!(before["status"], "setup");
+    assert_eq!([&before["players"], &before["missions"]], [4, 4]);
+    let setup = details().await;
+    assert_eq!(names(&setup["players"]), ["Anna", "Bram", "Cees", "Daan"]);
+    assert_eq!(setup["players"][0]["card"], Value::Null);
+    let about_anna = setup["missions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["text"] == "GEHEIM-ANNA")
+        .unwrap();
+    assert_eq!(
+        about_anna,
+        &json!({ "text": "GEHEIM-ANNA", "target": "Anna", "author": "Bram", "code": null, "state": "spare" })
+    );
+
+    game.app.add_mission(&game.anna, "ALGEMEEN-3", None).await;
+    game.start().await;
+    assert_eq!(summary().await["status"], "started");
+    let order = circle(&game).await;
+    let [a, b, c, d] = [&order[0], &order[1], &order[2], &order[3]].map(String::as_str);
+    let old = game.code_against(d).await;
+    // The only spare is a general one.
+    let swapped = game
+        .app
+        .post("/game/swap", &game.anna, json!({ "code": old }))
+        .await
+        .ok()
+        .json();
+    game.eliminate(b, Some(a)).await.ok();
+
+    let view = details().await;
+    for (holder, target) in [(a, c), (c, d), (d, a)] {
+        let code = game.code_against(target).await;
+        let card = json!({ "target": target, "mission": game.text_of(&code).await, "code": code });
+        assert_eq!(player(&view, holder)["card"], card);
+    }
+    let out = player(&view, b);
+    assert_eq!(out["isOut"], true);
+    assert_eq!(out["killer"], a);
+    assert_eq!(out["card"], Value::Null);
+    assert_eq!(player(&view, a)["kills"], 1);
+    let state = |code: &str| {
+        let missions = view["missions"].as_array().unwrap();
+        let mission = missions.iter().find(|m| m["code"] == code).unwrap();
+        (mission["state"].clone(), mission["target"].clone())
+    };
+    assert_eq!(state(&old).0, "swapped");
+    assert_eq!(
+        state(swapped["newCode"].as_str().unwrap()),
+        (json!("inPlay"), json!(d))
+    );
+    assert_eq!(state(&game.code_against(b).await).0, "done");
+    // Links to a game are nobody else's business.
+    assert!(!view.to_string().contains(&game.anna));
+
+    game.eliminate(c, Some(a)).await.ok();
+    game.eliminate(d, None).await.ok();
+    assert_eq!(summary().await["status"], "finished");
+    let view = details().await;
+    assert_eq!(player(&view, a)["card"], Value::Null);
+    assert_eq!(player(&view, d)["killer"], Value::Null);
+}
+
+#[tokio::test]
+async fn the_admin_can_delete_a_game_with_everything_in_it() {
+    let game = Game::new().await;
+    game.fill().await;
+    for text in ["RESERVE-1", "RESERVE-2"] {
+        game.app.add_mission(&game.anna, text, None).await;
+    }
+    game.start().await;
+    // A copy, to see that only the chosen game disappears.
+    let copy = game
+        .app
+        .post("/game/copy", &game.anna, json!({ "name": "Kopie" }))
+        .await
+        .ok()
+        .json();
+    let copy = copy["token"].as_str().unwrap();
+    let before = game.app.view(copy).await;
+    let order = circle(&game).await;
+    let code = game.code_against(&order[2]).await;
+    game.app
+        .post("/game/swap", &game.anna, json!({ "code": code }))
+        .await
+        .ok();
+    game.eliminate(&order[1], Some(&order[0])).await.ok();
+    for table in ["swaps", "eliminations"] {
+        assert_eq!(game.app.count(table).await, 1);
+    }
+
+    let admin = game.app.admin().await;
+    let dashboard = game.dashboard_token().await;
+    let path = format!("/admin/games/{dashboard}");
+    game.app.delete(&path, &admin).await.ok();
+    for reply in [
+        game.app.delete(&path, &admin).await,
+        game.app.get(&path, &admin).await,
+    ] {
+        reply.fails(StatusCode::NOT_FOUND, "not_found");
+    }
+    for (path, token) in [("/game", &game.anna), ("/dashboard", &dashboard)] {
+        game.app
+            .get(path, token)
+            .await
+            .fails(StatusCode::UNAUTHORIZED, "invalid_link");
+    }
+    let list = game.app.get("/admin/games", &admin).await.ok().json();
+    assert_eq!(names(&list), ["Kopie"]);
+    assert_eq!(game.app.view(copy).await, before);
+    for table in ["assignments", "swaps", "eliminations"] {
+        assert_eq!(game.app.count(table).await, 0, "{table}");
+    }
+    assert_eq!(game.app.count("players").await, 4);
+    assert_eq!(game.app.count("missions").await, 6);
 }

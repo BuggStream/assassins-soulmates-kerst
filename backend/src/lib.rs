@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod draft;
 pub mod error;
+pub mod gate;
 pub mod input;
 pub mod pdf;
 pub mod progress;
@@ -16,19 +17,22 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
 };
 
-use crate::routes::games::CreateGate;
+use crate::gate::{AdminGate, PasswordGate};
 
 #[derive(Clone)]
 pub struct AppState {
     pub db: SqlitePool,
-    pub create_gate: Arc<CreateGate>,
+    pub create_gate: Arc<PasswordGate>,
+    pub admin_gate: Arc<AdminGate>,
 }
 
 impl AppState {
-    pub fn new(db: SqlitePool, create_password: String) -> Self {
+    /// Without an admin password there is no admin panel.
+    pub fn new(db: SqlitePool, create_password: String, admin_password: Option<String>) -> Self {
         Self {
             db,
-            create_gate: Arc::new(CreateGate::new(create_password)),
+            create_gate: Arc::new(PasswordGate::new(create_password)),
+            admin_gate: Arc::new(AdminGate::new(admin_password)),
         }
     }
 }

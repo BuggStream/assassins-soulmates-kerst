@@ -1,3 +1,4 @@
+pub mod admin;
 pub mod eliminations;
 pub mod game;
 pub mod games;
@@ -82,6 +83,9 @@ fn api() -> Router<AppState> {
             "/missions/{id}",
             patch(missions::update).delete(missions::delete),
         )
+        .route("/admin/session", post(admin::log_in).delete(admin::log_out))
+        .route("/admin/games", get(admin::list))
+        .route("/admin/games/{key}", get(admin::view).delete(admin::delete))
         .fallback(async || ApiError::NOT_FOUND)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(TimeoutLayer::with_status_code(
