@@ -7,7 +7,7 @@
 </script>
 
 <header class="site">
-	<span class="brand">{nl.brand}</span>
+	<a class="brand" href="/">{nl.brand}</a>
 	<span class="stamp" aria-hidden="true">{nl.stamp}</span>
 </header>
 <main>

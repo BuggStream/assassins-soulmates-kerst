@@ -3,6 +3,7 @@
 	import { ApiError, loadDashboard } from '#lib/api.ts';
 	import VictoryScene from '#lib/components/VictoryScene.svelte';
 	import { nl } from '#lib/nl.ts';
+	import { rememberLink } from '#lib/recent.ts';
 	import type { Dashboard } from '#lib/types.ts';
 
 	const REFRESH_MS = 5_000;
@@ -25,7 +26,11 @@
 
 	async function refresh(token: string) {
 		try {
-			board = await loadDashboard(token);
+			const loaded = await loadDashboard(token);
+			if (loaded.name !== board?.name) {
+				rememberLink({ kind: 'dashboard', token, game: loaded.name });
+			}
+			board = loaded;
 			loadedAt = new Date();
 			failure = null;
 		} catch (error) {

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { attempt, createGame } from '#lib/api.ts';
+	import RecentLinks from '#lib/components/RecentLinks.svelte';
 	import { nl } from '#lib/nl.ts';
 
 	let name = $state('');
@@ -21,6 +22,8 @@
 </script>
 
 <svelte:head><title>{nl.home.title} | {nl.brand}</title></svelte:head>
+
+<RecentLinks />
 
 <form class="paper" onsubmit={submit}>
 	<h1>{nl.home.title}</h1>
