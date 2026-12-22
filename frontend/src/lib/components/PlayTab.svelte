@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { attempt, type GameApi } from '#lib/api.ts';
 	import { copyText } from '#lib/copy.ts';
+	import { ask } from '#lib/dialog.svelte.ts';
 	import { nl } from '#lib/nl.ts';
 	import type { StartedGame } from '#lib/types.ts';
 
@@ -41,7 +42,7 @@
 		const victim = game.living.find((p) => p.id === victimId);
 		if (!victim || killerId === null) return;
 		const killer = game.living.find((p) => p.id === killerId);
-		if (!confirm(nl.play.outConfirm(victim.name, killer?.name))) return;
+		if (!(await ask(nl.play.outConfirm(victim.name, killer?.name), nl.play.outSubmit))) return;
 		outResult = null;
 		outError = await run(() => api.eliminate(victim.id, killer?.id ?? null));
 		if (outError === null) {
@@ -54,14 +55,14 @@
 	}
 
 	async function undo(player: { id: number; name: string }) {
-		if (!confirm(nl.play.undoConfirm(player.name))) return;
+		if (!(await ask(nl.play.undoConfirm(player.name), nl.proceed))) return;
 		outResult = null;
 		undoError = await run(() => api.undoElimination(player.id));
 	}
 
 	async function swap(event: SubmitEvent) {
 		event.preventDefault();
-		if (!confirm(nl.play.swapConfirm(code.trim().toUpperCase()))) return;
+		if (!(await ask(nl.play.swapConfirm(code.trim().toUpperCase()), nl.play.swapSubmit))) return;
 		swapped = null;
 		swapError = await run(async () => {
 			swapped = await api.swap(code);

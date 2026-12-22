@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { attempt, type GameApi } from '#lib/api.ts';
 	import { copyText } from '#lib/copy.ts';
+	import { ask } from '#lib/dialog.svelte.ts';
 	import { nl } from '#lib/nl.ts';
 	import type { Game, Player } from '#lib/types.ts';
 	import ImportPlayers from './ImportPlayers.svelte';
@@ -45,15 +46,16 @@
 
 	async function toggleModerator(player: Player, checkbox: HTMLInputElement) {
 		const isModerator = checkbox.checked;
-		if (isModerator || confirm(nl.players.confirmRevoke(player.name))) {
+		if (isModerator || (await ask(nl.players.confirmRevoke(player.name), nl.proceed))) {
 			await run(() => api.updatePlayer(player.id, { isModerator }));
 		}
 		// Show what the server says, also after a refusal.
 		checkbox.checked = game.players.find((p) => p.id === player.id)?.isModerator ?? false;
 	}
 
-	function remove(player: Player) {
-		if (confirm(nl.players.confirmRemove(player.name))) run(() => api.deletePlayer(player.id));
+	async function remove(player: Player) {
+		if (!(await ask(nl.players.confirmRemove(player.name), nl.remove))) return;
+		await run(() => api.deletePlayer(player.id));
 	}
 
 	const linkOf = (player: Player) => `${location.origin}/spel/${player.token}`;

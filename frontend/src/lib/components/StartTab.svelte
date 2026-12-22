@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { attempt, type GameApi } from '#lib/api.ts';
+	import { ask } from '#lib/dialog.svelte.ts';
 	import { nl } from '#lib/nl.ts';
 	import type { SetupGame } from '#lib/types.ts';
 
@@ -41,7 +42,7 @@
 	]);
 
 	async function start() {
-		if (!confirm(nl.start.confirm)) return;
+		if (!(await ask(nl.start.confirm, nl.start.confirmSubmit))) return;
 		busy = true;
 		error = await attempt(api.start);
 		await refresh();

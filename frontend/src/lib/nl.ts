@@ -9,6 +9,8 @@ export const nl = {
 	loading: 'Dossier wordt geopend…',
 	save: 'Opslaan',
 	cancel: 'Annuleren',
+	proceed: 'Doorgaan',
+	close: 'Sluiten',
 	edit: 'Bewerken',
 	remove: 'Verwijderen',
 	undo: 'Ongedaan maken',
@@ -123,6 +125,7 @@ export const nl = {
 		explanation:
 			'Bij de start worden de doelwitten en missies geloot. Daarna kun je geen spelers of missies meer aanpassen en zijn de missies hier niet meer te lezen.',
 		submit: 'Spel starten en loten',
+		confirmSubmit: 'Spel starten',
 		confirm: 'Spel starten? Daarna staan de spelers en missies vast.',
 		done: 'klaar',
 		todo: 'nog niet klaar'
@@ -177,6 +180,7 @@ export const nl = {
 		printHow:
 			'Print op A4, dubbelzijdig, omslaan langs de lange zijde, op 100% (ware grootte). Maak eerst een testprint van één vel. Schrijf de code van elke kaart op een envelop en bewaar de overige kaarten als reserve.',
 		download: 'Pdf downloaden',
+		downloadSubmit: 'Downloaden',
 		downloadConfirm: 'De pdf bevat alle missies en doelwitten. Toch downloaden?',
 		fileName: 'missiekaarten.pdf'
 	},

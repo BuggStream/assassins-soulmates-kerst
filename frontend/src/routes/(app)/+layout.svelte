@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Dialog from '#lib/components/Dialog.svelte';
 	import { nl } from '#lib/nl.ts';
 	import type { LayoutProps } from './$types';
 
@@ -12,3 +13,4 @@
 <main>
 	{@render children()}
 </main>
+<Dialog />

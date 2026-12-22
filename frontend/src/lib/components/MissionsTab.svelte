@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { attempt, type GameApi, type MissionInput } from '#lib/api.ts';
+	import { ask } from '#lib/dialog.svelte.ts';
 	import { nl } from '#lib/nl.ts';
 	import type { Mission, SetupGame } from '#lib/types.ts';
 	import MissionForm from './MissionForm.svelte';
@@ -45,7 +46,8 @@
 	}
 
 	async function remove(id: number) {
-		if (confirm(nl.missions.confirmRemove)) error = await run(() => api.deleteMission(id));
+		if (!(await ask(nl.missions.confirmRemove, nl.remove))) return;
+		error = await run(() => api.deleteMission(id));
 	}
 </script>
 

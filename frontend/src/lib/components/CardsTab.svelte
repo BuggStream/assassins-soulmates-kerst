@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { attempt, type GameApi } from '#lib/api.ts';
+	import { ask } from '#lib/dialog.svelte.ts';
 	import { nl } from '#lib/nl.ts';
 	import type { StartedGame } from '#lib/types.ts';
 
@@ -13,7 +14,7 @@
 	let error = $state<string | null>(null);
 
 	async function download() {
-		if (!confirm(nl.cards.downloadConfirm)) return;
+		if (!(await ask(nl.cards.downloadConfirm, nl.cards.downloadSubmit))) return;
 		busy = true;
 		error = await attempt(async () => {
 			const url = URL.createObjectURL(await api.cards());
