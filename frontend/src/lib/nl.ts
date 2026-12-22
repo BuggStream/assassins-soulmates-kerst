@@ -32,6 +32,16 @@ export const nl = {
 		submit: 'Spel maken'
 	},
 
+	recent: {
+		title: 'Recent geopend',
+		role: (name: string, isOrganiser: boolean) =>
+			`${name}, ${isOrganiser ? 'organisator' : 'moderator'}`,
+		dashboard: 'Scorebord',
+		hint: 'Deze lijst staat alleen in deze browser en kan verdwijnen. Bewaar je links dus ook ergens anders.',
+		confirmForget: (game: string) =>
+			`"${game}" uit deze lijst halen? Het spel zelf blijft bestaan, maar je hebt de link nodig om het weer te openen.`
+	},
+
 	badLink: {
 		title: 'Deze link werkt niet',
 		text: 'Misschien is de link niet volledig gekopieerd, of ben je geen moderator meer. Vraag de organisator om een nieuwe link.'
@@ -53,7 +63,7 @@ export const nl = {
 	players: {
 		title: (n: number) => count(n, 'speler', 'spelers'),
 		saveYourLink:
-			'Bewaar je eigen link goed. Dat is de enige manier om terug te komen in dit spel.',
+			'Bewaar je eigen link goed. Dat is de enige zekere manier om terug te komen in dit spel.',
 		shareHint:
 			'Vink aan wie moderator is en stuur die persoon de eigen link. Deel een link nooit met iemand anders: wie hem opent, kan bijna alle missies lezen.',
 		readOnly: 'Alleen de organisator kan spelers toevoegen of wijzigen.',

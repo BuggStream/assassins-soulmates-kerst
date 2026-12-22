@@ -9,6 +9,7 @@
 	import PlayersTab from '#lib/components/PlayersTab.svelte';
 	import StartTab from '#lib/components/StartTab.svelte';
 	import { nl } from '#lib/nl.ts';
+	import { rememberLink } from '#lib/recent.ts';
 	import type { Game } from '#lib/types.ts';
 
 	type Tab = keyof typeof nl.tabs;
@@ -40,9 +41,14 @@
 	let latest = 0;
 	async function refresh() {
 		const current = ++latest;
+		const token = page.params.token ?? '';
 		try {
 			const loaded = await api.load();
 			if (current !== latest) return;
+			// Only when opened or renamed, so a refresh doesn't undo removing it from the list.
+			if (loaded.name !== game?.name) {
+				rememberLink({ kind: 'spel', token, game: loaded.name, player: loaded.me });
+			}
 			game = loaded;
 			failure = null;
 		} catch (error) {
