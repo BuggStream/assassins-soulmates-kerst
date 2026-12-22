@@ -225,7 +225,6 @@ export const nl = {
 			'Is de tijd om? Dan wint wie de meeste doelwitten heeft uitgeschakeld.'
 		],
 		winner: (name: string) => `${name} wint!`,
-		winnerHint: 'De laatste agent die overblijft.',
 		stale: (time: string) => `Geen verbinding. Stand van ${time}.`,
 		badLink: 'Dit scorebord bestaat niet. Vraag een moderator om de juiste link.'
 	},
