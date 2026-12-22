@@ -32,6 +32,7 @@ const NIGHT = '#14271d';
 const HILL = '#1a3326';
 const TREE = '#1f4a33';
 const TREE_EDGE = '#2b6143';
+const TREE_SNOW_SHADOW = '#8ba396';
 
 type Canvas = HTMLCanvasElement;
 
@@ -110,7 +111,7 @@ export function makeShow(width: number, index: number): Show {
 	const end = width + 60;
 	scenes.push({
 		act: 'leave',
-		length: Math.round((end - at) / (speed * 1.3)),
+		length: Math.round((end - at) / speed),
 		from: at,
 		to: end,
 		gapFrom: gap,
@@ -230,10 +231,17 @@ export function createPixelScene(width: number, height: number): PixelScene {
 			for (let layer = 0; layer < 3; layer++) {
 				const half = size - layer * 2;
 				const rows = Math.round(size * 0.8);
+				const reachOf = (row: number) => Math.max(1, Math.round(half * (1 - row / (rows + 1))));
 				for (let row = 0; row < rows; row++) {
-					const reach = Math.max(1, Math.round(half * (1 - row / (rows + 1))));
+					const reach = reachOf(row);
 					dot(TREE, x - reach, y - row - 1, reach * 2);
 					dot(TREE_EDGE, x - reach, y - row - 1);
+					// Snow lies where the row above doesn't reach.
+					const ledge = reach - reachOf(row + 1);
+					if (ledge > 0) {
+						dot(PALETTE.W, x - reach, y - row - 1, ledge);
+						dot(TREE_SNOW_SHADOW, x + reach - ledge, y - row - 1, ledge);
+					}
 					if (row === 0) {
 						for (let i = -reach + 1; i < reach; i += 3) {
 							const colors = [PALETTE.R, PALETTE.y, PALETTE.w];
@@ -339,15 +347,6 @@ export function createPixelScene(width: number, height: number): PixelScene {
 			put(tick % 31 < 2 ? cast.tree.blink : cast.tree.eyes, tree, lift);
 			put(cast.fox.paws, tree, lift);
 		};
-		/** Nothing to see here. Just a tree, with snow settling on it. */
-		const innocent = (snow: number) => {
-			put(cast.tree.plain, tree);
-			cast.tree.ledges.forEach(({ x, y }, i) => {
-				// Spreads the flakes instead of filling the tree from one side.
-				const turn = ((i * 7) % cast.tree.ledges.length) / cast.tree.ledges.length;
-				if (turn < snow) dot(PALETTE.w, tree + x, -y - 1);
-			});
-		};
 		const puff = (x: number, age: number) => {
 			if (age < 0 || age > 3) return;
 			for (const side of [-1, 1]) {
@@ -379,7 +378,8 @@ export function createPixelScene(width: number, height: number): PixelScene {
 						const peek = Math.min(tick - resume, 3) / 3;
 						put(cast.fox.head, tree + lerp(2, 10, peek));
 					}
-					innocent(clamp((tick - turn) / (shrug - turn)));
+					// Nothing to see here. Just a tree.
+					put(cast.tree.plain, tree);
 					puff(tree, tick - turn + 1);
 				}
 
@@ -398,7 +398,7 @@ export function createPixelScene(width: number, height: number): PixelScene {
 			}
 			case 'surprise': {
 				const pop = 12;
-				const love = 40;
+				const letdown = 36;
 				const facing = tick < 5 ? 'right' : 'left';
 				const age = tick - pop;
 				if (tick < pop) {
@@ -407,28 +407,21 @@ export function createPixelScene(width: number, height: number): PixelScene {
 					sneak(false);
 					break;
 				}
-				if (tick < love) {
+				if (tick < letdown) {
 					put(cast.reindeer.shock, reindeer, [2, 4, 5, 4, 2][age] ?? 0, facing);
 				} else {
-					put(cast.reindeer.cheer, reindeer, tick % 8 < 4 ? 0 : 1, facing);
+					// The fox won this one.
+					put(cast.reindeer.sigh[(tick - letdown) % 20 < 8 ? 0 : 1], reindeer, 0, facing);
 				}
 				tossedTree(age);
-				put(cast.fox.wave[Math.floor(tick / 4) % 2], reveal, [3, 5, 6, 6, 5, 3][age] ?? 0);
+				put(cast.fox.showCard[Math.floor(tick / 4) % 2], reveal, [3, 5, 6, 6, 5, 3][age] ?? 0);
 				if (age < 14) putSymbol(cast.exclamation, reindeer + 16, 22);
-				if (tick >= love) {
-					const beat = tick % 8 < 2 ? 1 : 0;
-					putSymbol(cast.heart, reindeer + 15, 21 + beat + clamp((tick - love) / 8) * 4);
-				}
 				break;
 			}
 			case 'leave': {
 				tossedTree(99);
-				put(cast.reindeer.happyWalk[stride % 4], reindeer);
+				put(cast.reindeer.sadWalk[stride % 4], reindeer);
 				put(cast.fox.walk[stride % 4], tree);
-				for (let i = 0; i < 3; i++) {
-					const age = (tick + i * 6) % 18;
-					if (tick > i * 6) putSymbol(cast.smallHeart, tree - 14 - age, 16 + age * 0.9);
-				}
 				break;
 			}
 			case 'tree': {

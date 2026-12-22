@@ -124,10 +124,8 @@ export function createVictoryScene(width: number): VictoryScene {
 			ctx.fillStyle = SNOW_SHADOW;
 			ctx.fillRect(0, FLOOR + 1, width, 1);
 
-			const together = time >= POP && time < HIDE;
 			drawWinner();
 			drawTree();
-			if (together) drawHearts();
 			drawBurst();
 
 			function drawWinner() {
@@ -151,7 +149,7 @@ export function createVictoryScene(width: number): VictoryScene {
 				if (out > 0) {
 					put(cast.tree.plain, place - SHOVE * out);
 					const wave = Math.floor(time / 4) % 2;
-					put(cast.fox.wave[wave], place + JUMP * out, Math.sin(out * Math.PI) * 5);
+					put(cast.fox.cheer[wave], place + JUMP * out, Math.sin(out * Math.PI) * 5);
 					return;
 				}
 				const hiding = time < POP ? time - ARRIVE : time - HIDE - 5;
@@ -171,15 +169,6 @@ export function createVictoryScene(width: number): VictoryScene {
 				put(cast.tree.plain, x, lift, facing);
 				put(time % 31 < 2 ? cast.tree.blink : cast.tree.eyes, x, lift, facing);
 				put(cast.fox.paws, x, lift, facing);
-			}
-
-			function drawHearts() {
-				for (let i = 0; i < 3; i++) {
-					const age = time - POP - 14 - i * 6;
-					if (age < 0) continue;
-					const step = age % 18;
-					put(cast.smallHeart, place + JUMP + 11 + Math.sin(step / 3 + i) * 2, 30 + step);
-				}
 			}
 
 			function drawBurst() {
