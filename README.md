@@ -1,8 +1,8 @@
-# Assassins Kerst
+# Assassins & Soulmates: Kerst editie
 
 A small web app to set up a Christmas game of "assassins" for a big group. Everyone secretly gets a target and a mission: something the target must be made to do without noticing. If it works, the target is out and hands over their card, which holds your next mission and target. The last one standing wins.
 
-The app only handles the setup: players, missions, the random draw, printable cards and swapping a mission that turns out to be impossible. The game itself is played on paper. The interface and the cards are in Dutch.
+The app handles the setup (players, missions, the random draw and printable cards) and keeps score during the game. The game itself is played with the paper cards. The interface and the cards are in Dutch.
 
 ## How it works
 
@@ -11,7 +11,8 @@ The app only handles the setup: players, missions, the random draw, printable ca
 - Moderators play too. They never see missions about themselves, only how many there are.
 - Starting requires at least 3 players, a personal mission about every moderator, and enough general missions for everyone else without a personal one. Nobody can write about themselves, so **you need at least 2 moderators**.
 - Every mission, spares included, gets a 4-character code. The codes leave out `0 O 1 I L`.
-- After the start, moderators see only which code each player received, sorted by name.
+- After the start, moderators see only which code each player holds, sorted by name.
+- Moderators report eliminations. The app follows the cards as they change hands, and shows the score on a dashboard anyone may see.
 
 ## Running with Docker
 
@@ -49,7 +50,7 @@ The backup contains all missions and links, so keep it private and out of Git. `
 ## Organising a game
 
 1. **Create the game** with the shared password. You become the organiser, a moderator and a player. Save your own link; it cannot be recovered without it.
-2. **Add the players** and make at least one other person a moderator. Names must be unique, because the cards show only a name.
+2. **Add the players**, one by one or as a comma-separated list, and make at least one other person a moderator. Names must be unique, because the cards show only a name.
 3. **Send each moderator their own link** privately. Links are personal: they decide which missions stay hidden.
 4. **Write missions** together. Aim for at least two personal missions per moderator and some extra general ones, so there are spares to swap in.
 5. **Start** once the checklist is complete. Any moderator can do this. Players and missions are then locked.
@@ -59,9 +60,17 @@ The backup contains all missions and links, so keep it private and out of Git. `
 
 Preferably have someone who isn't playing do steps 6 and 7, since the PDF contains every mission and target.
 
-**Swapping a mission during the game:** enter the code of the current card. The app answers with the code of the spare to hand over. If the new card has no name on the back, the player copies it from the old card.
+### During the game
 
-**Someone drops out before the evening:** the organiser can undo the draw. This discards all codes, so cards already printed become invalid.
+**Reporting an elimination:** a moderator picks who is out and who did it. The app refuses a combination that doesn't match the draw. If someone stops playing, choose "Niemand" instead: nobody scores, and the card list shows which player now needs their card. Only the latest report can be undone.
+
+**Dashboard:** open the link under "Scorebord" on a TV or tablet. It updates itself and shows the leaderboard, who is still in, who is out and a short summary of the rules. It contains no secrets and gives no access to anything else.
+
+**Swapping a mission:** enter the code of the current card. The app answers with the code of the spare to hand over. If the new card has no name on the back, the player copies it from the old card.
+
+**Someone drops out before the evening:** the organiser can undo the draw. This discards all codes and reported eliminations, so cards already printed become invalid.
+
+**Playing again:** the organiser can copy a started or finished game under a new name. Players, roles and missions come along and can be edited again. The copy has new links for everyone.
 
 ## Who sees what
 
@@ -69,18 +78,18 @@ Preferably have someone who isn't playing do steps 6 and 7, since the PDF contai
 |---|---|---|
 | Missions about others, and general ones, before the start | Yes | Yes |
 | Missions about themselves | Only the number | Only the number |
-| Start, download the PDF, swap | Yes | Yes |
+| Start, download the PDF, swap, report eliminations | Yes | Yes |
 | Name and code list after the start | Yes | Yes |
-| Manage players and moderators, see all links, undo the draw | No | Yes |
+| Manage players and moderators, see all links, rename or copy the game, undo the draw | No | Yes |
 
-Players who are not moderators don't use the app.
+Players who are not moderators only see the dashboard.
 
 ## Known limits
 
 - Any moderator can download the PDF, which reveals everything.
 - The organiser has all moderator links, and could open someone else's view.
 - A moderator who is the target of a swapped mission may get a general mission they recognise if there is no personal spare left.
-- The app doesn't track who has been eliminated. The list shows who received each card at the start.
+- The check on eliminations can confirm a guess about who hunts whom. Moderators are trusted not to use it that way.
 
 ## Development
 

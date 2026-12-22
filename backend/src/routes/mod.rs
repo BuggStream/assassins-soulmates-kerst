@@ -1,3 +1,4 @@
+pub mod eliminations;
 pub mod game;
 pub mod games;
 pub mod missions;
@@ -8,7 +9,7 @@ use std::path::Path;
 use axum::{
     Router,
     http::{HeaderName, HeaderValue, header},
-    routing::{get, patch, post},
+    routing::{delete, get, patch, post},
 };
 use sqlx::SqliteConnection;
 use tower_http::{
@@ -51,12 +52,20 @@ pub fn app(state: AppState, static_dir: &Path) -> Router {
 fn api() -> Router<AppState> {
     Router::new()
         .route("/games", post(games::create))
-        .route("/game", get(game::view))
+        .route("/game", get(game::view).patch(game::rename))
+        .route("/game/copy", post(games::copy))
         .route("/game/start", post(game::start))
         .route("/game/reopen", post(game::reopen))
         .route("/game/swap", post(game::swap))
         .route("/game/cards.pdf", get(game::cards_pdf))
+        .route("/game/eliminations", post(eliminations::create))
+        .route(
+            "/game/eliminations/{victim_id}",
+            delete(eliminations::delete),
+        )
+        .route("/dashboard", get(game::dashboard))
         .route("/players", post(players::create))
+        .route("/players/import", post(players::import))
         .route(
             "/players/{id}",
             patch(players::update).delete(players::delete),

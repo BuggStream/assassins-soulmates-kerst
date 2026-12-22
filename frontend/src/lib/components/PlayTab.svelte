@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { attempt, type GameApi } from '#lib/api.ts';
+	import { copyText } from '#lib/copy.ts';
 	import { nl } from '#lib/nl.ts';
 	import type { StartedGame } from '#lib/types.ts';
 
@@ -10,32 +11,52 @@
 	}
 	let { game, api, refresh }: Props = $props();
 
+	/** Chosen instead of a killer when a player simply stops. */
+	const NOBODY = 0;
+
 	let busy = $state(false);
-	let printError = $state<string | null>(null);
+	let victimId = $state<number | null>(null);
+	let killerId = $state<number | null>(null);
+	let outError = $state<string | null>(null);
+	let outResult = $state<string | null>(null);
+	let undoError = $state<string | null>(null);
 	let code = $state('');
 	let swapError = $state<string | null>(null);
 	let swapped = $state<{ oldCode: string; newCode: string } | null>(null);
-	let confirmName = $state('');
-	let reopenError = $state<string | null>(null);
+	let copied = $state(false);
+
+	const winner = $derived(game.living.length === 1 ? game.living[0].name : null);
+	const dashboard = $derived(`${location.origin}/dashboard/${game.dashboardToken}`);
 
 	async function run(action: () => Promise<unknown>) {
 		busy = true;
 		const message = await attempt(action);
+		await refresh();
 		busy = false;
 		return message;
 	}
 
-	async function download() {
-		if (!confirm(nl.play.downloadConfirm)) return;
-		printError = await run(async () => {
-			const url = URL.createObjectURL(await api.cards());
-			const link = document.createElement('a');
-			link.href = url;
-			link.download = nl.play.fileName;
-			link.click();
-			// Safari needs the address for a moment after the click.
-			setTimeout(() => URL.revokeObjectURL(url), 60_000);
-		});
+	async function eliminate(event: SubmitEvent) {
+		event.preventDefault();
+		const victim = game.living.find((p) => p.id === victimId);
+		if (!victim || killerId === null) return;
+		const killer = game.living.find((p) => p.id === killerId);
+		if (!confirm(nl.play.outConfirm(victim.name, killer?.name))) return;
+		outResult = null;
+		outError = await run(() => api.eliminate(victim.id, killer?.id ?? null));
+		if (outError === null) {
+			outResult = killer
+				? nl.play.outDone(victim.name, killer.name)
+				: nl.play.stopDone(victim.name, victim.codes.at(-1) ?? '');
+			victimId = null;
+			killerId = null;
+		}
+	}
+
+	async function undo(player: { id: number; name: string }) {
+		if (!confirm(nl.play.undoConfirm(player.name))) return;
+		outResult = null;
+		undoError = await run(() => api.undoElimination(player.id));
 	}
 
 	async function swap(event: SubmitEvent) {
@@ -46,42 +67,66 @@
 			swapped = await api.swap(code);
 			code = '';
 		});
-		await refresh();
 	}
 
-	async function reopen(event: SubmitEvent) {
-		event.preventDefault();
-		reopenError = await run(() => api.reopen(confirmName));
-		await refresh();
+	async function copyDashboard() {
+		copied = await copyText(dashboard);
+		setTimeout(() => (copied = false), 2000);
 	}
 </script>
 
 <section class="paper">
-	<h2>{nl.play.codesTitle}</h2>
-	<p class="muted">{nl.play.codesHint}</p>
-	<ul class="plain codes">
-		{#each game.codes as entry (entry.player)}
-			<li>
-				<span class="name">{entry.player}</span>
-				<span class="chain">
-					{#each entry.codes as cardCode, index (cardCode)}
-						{#if index > 0}<span class="muted" role="img" aria-label={nl.play.replacedBy}>
-								→
-							</span>{/if}
-						<span class={['code', { old: index < entry.codes.length - 1 }]}>{cardCode}</span>
+	{#if winner}
+		<h2>{nl.dashboard.winner(winner)}</h2>
+	{:else}
+		<h2>{nl.play.outTitle}</h2>
+		<form class="stack" onsubmit={eliminate}>
+			<label class="field">
+				{nl.play.victim}
+				<select bind:value={victimId} required>
+					<option value={null} disabled>{nl.play.choose}</option>
+					{#each game.living as player (player.id)}
+						<option value={player.id}>{player.name}</option>
 					{/each}
+				</select>
+			</label>
+			<label class="field">
+				{nl.play.killer}
+				<select bind:value={killerId} required>
+					<option value={null} disabled>{nl.play.choose}</option>
+					<option value={NOBODY}>{nl.play.nobody}</option>
+					{#each game.living.filter((p) => p.id !== victimId) as player (player.id)}
+						<option value={player.id}>{player.name}</option>
+					{/each}
+				</select>
+			</label>
+			<div>
+				<button class="primary" disabled={busy || victimId === null || killerId === null}>
+					{nl.play.outSubmit}
+				</button>
+			</div>
+		</form>
+	{/if}
+	{#if outError}<p class="notice error" role="alert">{outError}</p>{/if}
+	{#if outResult}<p class="notice" role="status">{outResult}</p>{/if}
+
+	<h3>{nl.play.outList(game.out.length)}</h3>
+	{#if undoError}<p class="notice error" role="alert">{undoError}</p>{/if}
+	<ul class="plain">
+		{#each game.out as player, index (player.id)}
+			<li class="split">
+				<span class="name">
+					<strong>{player.name}</strong>
+					<span class="muted">{player.killer ? nl.play.by(player.killer) : nl.play.stopped}</span>
 				</span>
+				{#if index === 0}
+					<button class="quiet" disabled={busy} onclick={() => undo(player)}>{nl.undo}</button>
+				{/if}
 			</li>
+		{:else}
+			<li class="muted">{nl.play.nobodyOut}</li>
 		{/each}
 	</ul>
-</section>
-
-<section class="paper">
-	<h2>{nl.play.printTitle}</h2>
-	<p class="notice warning">{nl.play.printWarning}</p>
-	<p>{nl.play.printHow}</p>
-	{#if printError}<p class="notice error" role="alert">{printError}</p>{/if}
-	<div><button class="primary" disabled={busy} onclick={download}>{nl.play.download}</button></div>
 </section>
 
 <section class="paper">
@@ -112,51 +157,23 @@
 	{/if}
 </section>
 
-{#if game.me.isOrganiser}
-	<section class="paper">
-		<details>
-			<summary>{nl.play.reopenTitle}</summary>
-			<form class="stack" onsubmit={reopen}>
-				<p class="notice warning">{nl.play.reopenWarning}</p>
-				<label class="field">
-					{nl.play.reopenConfirm(game.name)}
-					<input bind:value={confirmName} required autocomplete="off" />
-				</label>
-				{#if reopenError}<p class="notice error" role="alert">{reopenError}</p>{/if}
-				<div><button disabled={busy}>{nl.play.reopenSubmit}</button></div>
-			</form>
-		</details>
-	</section>
-{/if}
+<section class="paper">
+	<h2>{nl.play.dashboardTitle}</h2>
+	<p>{nl.play.dashboardHint}</p>
+	<div class="row">
+		<a class="button" href={dashboard} target="_blank">{nl.play.dashboardOpen}</a>
+		<button onclick={copyDashboard}>{copied ? nl.copied : nl.copyLink}</button>
+	</div>
+</section>
 
 <style>
 	section + section {
 		margin-top: 0.75rem;
 	}
 
-	.codes li {
-		display: flex;
-		align-items: baseline;
-		justify-content: space-between;
-		gap: 1rem;
-	}
-
 	.name {
 		min-width: 0;
 		overflow-wrap: anywhere;
-	}
-
-	.chain {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: end;
-		gap: 0.15rem 0.5rem;
-	}
-
-	.old {
-		color: var(--muted);
-		font-weight: 400;
-		text-decoration: line-through;
 	}
 
 	.swap {
@@ -175,14 +192,5 @@
 	.result {
 		margin: 0.35rem 0;
 		font-size: 2.2rem;
-	}
-
-	summary {
-		font: 1.1rem/1.4 var(--display);
-		cursor: pointer;
-	}
-
-	details form {
-		margin-top: 1rem;
 	}
 </style>

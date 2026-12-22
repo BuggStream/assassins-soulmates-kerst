@@ -110,6 +110,49 @@ pub fn draft<R: Rng>(
         .collect()
 }
 
+/// The drawn circle, which stays the same during the whole game.
+pub struct Circle {
+    /// The player who hunted each target at the start.
+    hunters: HashMap<i64, i64>,
+}
+
+impl Circle {
+    /// Takes the (holder, target) pairs of the draft.
+    pub fn new(pairs: impl IntoIterator<Item = (i64, i64)>) -> Self {
+        Self {
+            hunters: pairs.into_iter().map(|(h, t)| (t, h)).collect(),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.hunters.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.hunters.is_empty()
+    }
+
+    pub fn contains(&self, player_id: i64) -> bool {
+        self.hunters.contains_key(&player_id)
+    }
+
+    /// Who holds the card about `target_id` now. A killer takes over the
+    /// victim's card, so that is the nearest living predecessor in the circle.
+    ///
+    /// The last survivor ends up with the card about themselves. Returns `None`
+    /// when the target is out: nobody plays that card any more.
+    pub fn card_holder(&self, target_id: i64, out: &HashSet<i64>) -> Option<i64> {
+        if out.contains(&target_id) {
+            return None;
+        }
+        let mut holder = *self.hunters.get(&target_id)?;
+        while out.contains(&holder) {
+            holder = *self.hunters.get(&holder)?;
+        }
+        Some(holder)
+    }
+}
+
 /// Picks a spare for `target_id`: one about them if possible, else a general one.
 pub fn pick_replacement<R: Rng>(
     target_id: i64,
@@ -234,6 +277,43 @@ mod tests {
         let complete = [mission(1, Some(1)), mission(2, Some(2)), mission(3, None)];
         assert!(Readiness::check(&players, &complete).is_ready());
         assert!(!Readiness::check(&players[..2], &complete).is_ready());
+    }
+
+    /// Plays whole games by hand, moving cards from victim to killer, and checks
+    /// that the circle gives the same answer after every step.
+    #[test]
+    fn card_holder_follows_the_cards_down_to_one_survivor() {
+        for seed in 0..300 {
+            let mut rng = StdRng::seed_from_u64(seed);
+            let size = 3 + (seed as i64 % 25);
+            let (players, missions) = setup(size);
+            let drawn = draft(&players, &missions, &mut rng).unwrap();
+            let circle = Circle::new(drawn.iter().map(|a| (a.holder_id, a.target_id)));
+            assert_eq!(circle.len(), players.len());
+
+            let mut hand: HashMap<i64, i64> =
+                drawn.iter().map(|a| (a.holder_id, a.target_id)).collect();
+            let mut order: Vec<i64> = players.iter().map(|p| p.id).collect();
+            order.shuffle(&mut rng);
+            let survivor = order.pop().unwrap();
+
+            let mut out = HashSet::new();
+            for victim in order {
+                let killer = circle.card_holder(victim, &out).unwrap();
+                assert_ne!(killer, victim);
+                assert_eq!(hand[&killer], victim);
+                let next = hand.remove(&victim).unwrap();
+                hand.insert(killer, next);
+                out.insert(victim);
+
+                assert_eq!(circle.card_holder(victim, &out), None);
+                for (&holder, &target) in &hand {
+                    assert_eq!(circle.card_holder(target, &out), Some(holder));
+                }
+            }
+            assert_eq!(hand, HashMap::from([(survivor, survivor)]));
+        }
+        assert_eq!(Circle::new([]).card_holder(1, &HashSet::new()), None);
     }
 
     #[test]

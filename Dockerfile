@@ -11,7 +11,7 @@ RUN npm run build
 FROM rust:1.100-slim-trixie AS backend
 WORKDIR /src/backend
 # Migrations, the card template and fonts are embedded in the binary at compile time.
-COPY backend/Cargo.toml backend/Cargo.lock ./
+COPY backend/Cargo.toml backend/Cargo.lock backend/build.rs ./
 COPY backend/migrations/ ./migrations/
 COPY backend/templates/ ./templates/
 COPY backend/fonts/ ./fonts/

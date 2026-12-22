@@ -1,0 +1,359 @@
+<script lang="ts">
+	import { page } from '$app/state';
+	import { ApiError, loadDashboard } from '#lib/api.ts';
+	import { nl } from '#lib/nl.ts';
+	import type { Dashboard } from '#lib/types.ts';
+
+	const REFRESH_MS = 5_000;
+	/** Longer leaderboards use two columns, so they still fit on a TV. */
+	const ONE_COLUMN = 10;
+
+	let board = $state.raw<Dashboard | null>(null);
+	let loadedAt = $state<Date | null>(null);
+	let failure = $state<ApiError | null>(null);
+
+	// Equal scores share a rank: 1, 1, 3.
+	const ranked = $derived(
+		(board?.leaderboard ?? []).map((entry, _, all) => ({
+			...entry,
+			rank: all.findIndex((other) => other.kills === entry.kills) + 1
+		}))
+	);
+
+	async function refresh(token: string) {
+		try {
+			board = await loadDashboard(token);
+			loadedAt = new Date();
+			failure = null;
+		} catch (error) {
+			failure = error instanceof ApiError ? error : new ApiError('internal');
+			if (failure.code === 'invalid_link') board = null;
+		}
+	}
+
+	$effect(() => {
+		const token = page.params.token ?? '';
+		refresh(token);
+		const timer = setInterval(() => refresh(token), REFRESH_MS);
+		return () => clearInterval(timer);
+	});
+
+	// Keeps the screen on where the browser allows it. The lock is lost
+	// whenever the page is hidden, so ask again when it returns.
+	async function keepAwake() {
+		if (document.visibilityState !== 'visible') return;
+		await navigator.wakeLock?.request('screen').catch(() => {});
+	}
+	$effect(() => {
+		keepAwake();
+	});
+</script>
+
+<svelte:document onvisibilitychange={keepAwake} />
+<svelte:head><title>{nl.dashboard.title} | {nl.brand}</title></svelte:head>
+
+{#snippet rules()}
+	<section class="rules">
+		<h2>{nl.dashboard.rulesTitle}</h2>
+		<ol>
+			{#each nl.dashboard.rules as rule (rule)}<li>{rule}</li>{/each}
+		</ol>
+	</section>
+{/snippet}
+
+<main>
+	{#if board}
+		<header>
+			<p>{nl.brand}</p>
+			<h1>{board.name}</h1>
+		</header>
+		{#if board.started}
+			<div class={['columns', { even: ranked.length > ONE_COLUMN }]}>
+				<section class={['panel', { long: ranked.length > ONE_COLUMN }]}>
+					<h2>{nl.dashboard.leaderboard}</h2>
+					<ol>
+						{#each ranked as entry (entry.name)}
+							<li class={{ out: entry.out }}>
+								<span class="rank">{entry.rank}</span>
+								<span class="name">{entry.name}</span>
+								<span class="kills" role="img" aria-label={nl.dashboard.kills(entry.kills)}>
+									{entry.kills}
+								</span>
+							</li>
+						{:else}
+							<li class="empty">{nl.dashboard.noKills}</li>
+						{/each}
+					</ol>
+				</section>
+				<div class="side">
+					{#if board.winner}
+						<section class="winner">
+							<p class="big">{nl.dashboard.winner(board.winner)}</p>
+							<p>{nl.dashboard.winnerHint}</p>
+						</section>
+					{:else}
+						<section>
+							<h2>{nl.dashboard.living(board.living.length)}</h2>
+							<ul>
+								{#each board.living as name (name)}<li>{name}</li>{/each}
+							</ul>
+						</section>
+					{/if}
+					<section class="gone">
+						<h2>{nl.dashboard.out(board.out.length)}</h2>
+						<ul>
+							{#each board.out as player (player.name)}
+								<li>
+									<s>{player.name}</s>
+									{#if !player.killed}<small>({nl.dashboard.stopped})</small>{/if}
+								</li>
+							{:else}
+								<li class="empty">{nl.dashboard.nobodyOut}</li>
+							{/each}
+						</ul>
+					</section>
+				</div>
+				{@render rules()}
+			</div>
+		{:else}
+			<p class="waiting">{nl.dashboard.waiting}</p>
+			{@render rules()}
+		{/if}
+		{#if failure && loadedAt}
+			<p class="stale" role="status">
+				{nl.dashboard.stale(
+					loadedAt.toLocaleTimeString('nl', { hour: '2-digit', minute: '2-digit' })
+				)}
+			</p>
+		{/if}
+	{:else if failure}
+		<p class="waiting">
+			{failure.code === 'invalid_link' ? nl.dashboard.badLink : failure.message}
+		</p>
+	{:else}
+		<p class="waiting">{nl.loading}</p>
+	{/if}
+</main>
+
+<style>
+	/* One size that everything scales with, so it is readable across a room. */
+	main {
+		--unit: clamp(1rem, min(1.15vw, 2.05vh), 3rem);
+		display: grid;
+		gap: 1.2em;
+		align-content: start;
+		max-width: none;
+		padding: 1.4em 2em calc(var(--scene-height, 0px) + 1em);
+		color: var(--paper);
+		font-size: var(--unit);
+	}
+
+	header p {
+		color: #f08a91;
+		font: 1.1em/1.3 var(--display);
+	}
+
+	h1 {
+		font-size: 2.4em;
+	}
+
+	h2 {
+		margin-bottom: 0.5em;
+		font-size: 1.4em;
+	}
+
+	.columns {
+		display: grid;
+		grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+		align-items: start;
+		gap: 2em;
+	}
+
+	.side {
+		display: grid;
+		gap: 1.4em;
+	}
+
+	ol,
+	ul {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	.panel {
+		padding: 1.2em;
+		border-radius: 4px;
+		background: var(--paper);
+		color: var(--ink);
+	}
+
+	.panel li {
+		display: flex;
+		align-items: center;
+		gap: 0.7em;
+		padding: 0.2em 0;
+		border-top: 1px solid var(--line);
+		font-size: 1.15em;
+		break-inside: avoid;
+	}
+
+	.rank {
+		width: 1.4em;
+		color: var(--muted);
+		font-family: var(--display);
+	}
+
+	.name {
+		flex: 1;
+		min-width: 0;
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+
+	.out .name {
+		color: var(--muted);
+		text-decoration: line-through;
+	}
+
+	.kills {
+		min-width: 1.9em;
+		padding: 0.25em 0.4em 0.1em;
+		border-radius: 3px;
+		background: var(--red);
+		color: #fff;
+		font-family: var(--display);
+		text-align: center;
+	}
+
+	ul {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.45em;
+	}
+
+	ul li {
+		max-width: 100%;
+		padding: 0.3em 0.7em;
+		border-radius: 3px;
+		background: #2c5a41;
+		font-size: 1.15em;
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+
+	.gone li {
+		background: #0e1c15;
+		color: #b9c2bb;
+		font-weight: 400;
+	}
+
+	li.empty {
+		padding-inline: 0;
+		background: none;
+		font-weight: 400;
+	}
+
+	.rules {
+		max-width: 60em;
+		padding: 1em 1.2em;
+		border-radius: 4px;
+		background: var(--night-soft);
+	}
+
+	.columns .rules {
+		grid-column: 1 / -1;
+	}
+
+	.rules ol {
+		display: grid;
+		gap: 0.3em;
+		padding-left: 1.5em;
+		list-style: decimal;
+	}
+
+	.rules li::marker {
+		color: #f08a91;
+		font-family: var(--display);
+	}
+
+	.winner {
+		padding: 1em;
+		border: 3px solid #e0626b;
+		border-radius: 4px;
+		background: var(--night);
+		text-align: center;
+	}
+
+	.big {
+		font: 3em/1.2 var(--display);
+		overflow-wrap: anywhere;
+	}
+
+	.waiting {
+		justify-self: start;
+		padding: 0.7em 0.8em;
+		border-radius: 4px;
+		/* Keeps the moon from shining through the text. */
+		background: var(--night-soft);
+		font: 1.6em/1.4 var(--display);
+	}
+
+	.stale {
+		color: #f0b9bd;
+	}
+
+	@media (min-width: 44.01rem) {
+		.columns.even {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+
+		.long ol {
+			columns: 2;
+			column-gap: 1.5em;
+		}
+	}
+
+	/* Laptops and TVs: everything on one screen, with the rules in a third column. */
+	@media (min-width: 75rem) {
+		main {
+			--unit: clamp(0.75rem, min(1.15vw, 2.05vh), 3rem);
+		}
+
+		.columns {
+			grid-template-columns: minmax(0, 4fr) minmax(0, 6fr) minmax(0, 4fr);
+			gap: 1.5em;
+		}
+
+		.columns .rules {
+			grid-column: auto;
+		}
+
+		.gone li:not(.empty) {
+			padding: 0.2em 0.6em;
+			font-size: 1em;
+		}
+
+		.columns.even {
+			grid-template-columns: minmax(0, 6fr) minmax(0, 5fr) minmax(0, 4fr);
+		}
+	}
+
+	@media (max-width: 44rem) {
+		main {
+			padding-inline: 1rem;
+		}
+
+		h1 {
+			font-size: 1.8em;
+		}
+
+		.big {
+			font-size: 2.2em;
+		}
+
+		.columns {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+</style>

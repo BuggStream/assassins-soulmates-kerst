@@ -10,16 +10,46 @@ use sqlx::SqliteConnection;
 use super::{require_setup, require_started};
 use crate::{
     AppState,
-    auth::Viewer,
+    auth::{DashboardGame, Viewer},
     draft::{self, DraftMission, DraftPlayer},
     error::{ApiError, ApiResult},
+    input,
     pdf::{self, Card},
-    visibility::{GameView, game_view},
+    progress::Progress,
+    visibility::{DashboardView, GameView, dashboard_view, game_view},
 };
 
 pub async fn view(State(state): State<AppState>, viewer: Viewer) -> ApiResult<Json<GameView>> {
     let mut tx = state.db.begin().await?;
     Ok(Json(game_view(&mut tx, viewer).await?))
+}
+
+pub async fn dashboard(
+    State(state): State<AppState>,
+    DashboardGame(game_id): DashboardGame,
+) -> ApiResult<Json<DashboardView>> {
+    let mut tx = state.db.begin().await?;
+    Ok(Json(dashboard_view(&mut tx, game_id).await?))
+}
+
+#[derive(Deserialize)]
+pub struct Rename {
+    name: String,
+}
+
+pub async fn rename(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(body): Json<Rename>,
+) -> ApiResult<StatusCode> {
+    viewer.require_organiser()?;
+    let name = input::game_name(&body.name)?;
+    sqlx::query("UPDATE games SET name = ? WHERE id = ?")
+        .bind(name)
+        .bind(viewer.game_id)
+        .execute(&state.db)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn missions_in_state(
@@ -106,7 +136,8 @@ pub struct Reopen {
     confirm_name: String,
 }
 
-/// Undoes the draft. All codes are discarded and setup is unlocked again.
+/// Undoes the draft. All codes and eliminations are discarded and setup is
+/// unlocked again.
 pub async fn reopen(
     State(state): State<AppState>,
     viewer: Viewer,
@@ -124,6 +155,7 @@ pub async fn reopen(
         return Err(ApiError::invalid("wrong_confirmation"));
     }
     for statement in [
+        "DELETE FROM eliminations WHERE game_id = ?",
         "DELETE FROM assignments WHERE game_id = ?",
         "UPDATE missions SET code = NULL, state = 'spare' WHERE game_id = ?",
         "UPDATE games SET status = 'setup' WHERE id = ?",
@@ -179,6 +211,10 @@ pub async fn swap(
             .bind(old_id)
             .fetch_one(&mut *tx)
             .await?;
+    let progress = Progress::load(&mut tx, viewer.game_id).await?;
+    if progress.is_out(target_id) {
+        return Err(ApiError::conflict("card_finished"));
+    }
     let spares = missions_in_state(&mut tx, viewer.game_id, "spare").await?;
     let new_id = draft::pick_replacement(target_id, &spares, &mut rand::rng())
         .ok_or(ApiError::conflict("no_spare_left"))?;

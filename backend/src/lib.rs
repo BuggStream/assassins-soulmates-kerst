@@ -5,6 +5,7 @@ pub mod draft;
 pub mod error;
 pub mod input;
 pub mod pdf;
+pub mod progress;
 pub mod routes;
 pub mod visibility;
 

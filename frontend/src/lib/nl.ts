@@ -4,13 +4,18 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 const list = (names: string[]) => new Intl.ListFormat('nl', { type: 'conjunction' }).format(names);
 
 export const nl = {
-	brand: 'Operatie Kerst',
+	brand: 'Assassins & Soulmates: Kerst editie',
 	stamp: 'Topgeheim',
 	loading: 'Dossier wordt geopend…',
 	save: 'Opslaan',
 	cancel: 'Annuleren',
 	edit: 'Bewerken',
 	remove: 'Verwijderen',
+	undo: 'Ongedaan maken',
+	copyLink: 'Link kopiëren',
+	copied: 'Gekopieerd',
+	copyManually: 'Kopieer deze link:',
+	renameGame: 'Naam wijzigen',
 
 	home: {
 		title: 'Nieuw spel',
@@ -33,7 +38,14 @@ export const nl = {
 
 	greeting: (name: string, isOrganiser: boolean) =>
 		`Je bent ingelogd als ${name}, ${isOrganiser ? 'organisator' : 'moderator'}.`,
-	tabs: { players: 'Spelers', missions: 'Missies', start: 'Starten', play: 'Spelverloop' },
+	tabs: {
+		players: 'Spelers',
+		missions: 'Missies',
+		start: 'Starten',
+		play: 'Spel',
+		cards: 'Kaarten',
+		manage: 'Beheer'
+	},
 	tabsLabel: 'Onderdelen',
 
 	players: {
@@ -46,14 +58,21 @@ export const nl = {
 		locked: 'Het spel is gestart, dus de spelers staan vast.',
 		newName: 'Naam van de speler',
 		add: 'Toevoegen',
+		importTitle: 'Meerdere spelers tegelijk toevoegen',
+		importLabel: 'Namen, gescheiden door komma’s',
+		importPlaceholder: 'Anna, Bram, Cees, Daan',
+		importHint:
+			'Elke naam op een eigen regel mag ook. Namen die al in de lijst staan, worden overgeslagen.',
+		importTooLong: (names: string[]) => `Te lang (maximaal 40 tekens): ${list(names)}`,
+		importSubmit: (n: number) => (n === 0 ? 'Toevoegen' : `${count(n, 'naam', 'namen')} toevoegen`),
+		importResult: (added: number, skipped: string[]) =>
+			`${count(added, 'speler', 'spelers')} toegevoegd.` +
+			(skipped.length > 0 ? ` Overgeslagen, want dubbel: ${list(skipped)}.` : ''),
 		moderator: 'Moderator',
 		organiser: 'Organisator',
 		you: 'jij',
 		rename: 'Naam wijzigen',
-		copyLink: 'Link kopiëren',
-		copied: 'Gekopieerd',
 		shareLink: 'Link delen',
-		copyManually: 'Kopieer deze link:',
 		shareText: (name: string, game: string) =>
 			`Hoi ${name}, jij bent moderator van "${game}". Via deze geheime link kun je missies toevoegen. Niet doorsturen!`,
 		confirmRemove: (name: string) =>
@@ -110,18 +129,26 @@ export const nl = {
 	},
 
 	play: {
-		printTitle: 'Kaarten printen',
-		printWarning:
-			'Pas op: in de pdf staan alle missies en doelwitten. Laat iemand die niet meespeelt de kaarten printen en knippen.',
-		printHow:
-			'Print op A4, dubbelzijdig, omslaan langs de lange zijde, op 100% (ware grootte). Maak eerst een testprint van één vel. Schrijf de code van elke kaart op een envelop en bewaar de overige kaarten als reserve.',
-		download: 'Pdf downloaden',
-		downloadConfirm: 'De pdf bevat alle missies en doelwitten. Toch downloaden?',
-		fileName: 'missiekaarten.pdf',
-		codesTitle: 'Wie krijgt welke envelop?',
-		codesHint:
-			'Dit zijn de kaarten bij de start van het spel. Als iemand wordt uitgeschakeld, gaat de kaart over naar een andere speler. Dat wordt hier niet bijgehouden.',
-		replacedBy: 'vervangen door',
+		outTitle: 'Uitschakeling melden',
+		victim: 'Wie is uitgeschakeld?',
+		killer: 'Door wie?',
+		choose: 'Kies een speler',
+		nobody: 'Niemand, deze speler stopt ermee',
+		outSubmit: 'Melden',
+		outConfirm: (victim: string, killer?: string) =>
+			killer
+				? `${victim} is uitgeschakeld door ${killer}. Klopt dat?`
+				: `${victim} stopt met het spel. Klopt dat?`,
+		outDone: (victim: string, killer: string) =>
+			`Genoteerd. ${killer} neemt de kaart van ${victim} over.`,
+		stopDone: (victim: string, code: string) =>
+			`Genoteerd. De kaart van ${victim} (${code}) gaat naar de speler die op ${victim} jaagde. Kijk bij Kaarten wie nu code ${code} heeft.`,
+		outList: (n: number) => count(n, 'speler uitgeschakeld', 'spelers uitgeschakeld'),
+		nobodyOut: 'Iedereen doet nog mee.',
+		by: (name: string) => `door ${name}`,
+		stopped: 'gestopt',
+		undoConfirm: (name: string) => `${name} doet dan weer mee. Doorgaan?`,
+
 		swapTitle: 'Missie omruilen',
 		swapHint:
 			'Is een missie echt onhaalbaar? Vul de code van de kaart in. Je krijgt de code van een reservekaart die bij hetzelfde doelwit past.',
@@ -132,11 +159,65 @@ export const nl = {
 		swapResult: (oldCode: string) => `Vervang kaart ${oldCode} door`,
 		swapNext:
 			'Geef de envelop met deze code aan de speler. Staat er geen doelwit op de nieuwe kaart? Laat de speler dan eerst de naam overnemen en neem daarna de oude kaart in.',
+
+		dashboardTitle: 'Scorebord',
+		dashboardHint:
+			'Zet het scorebord op een tv of tablet. Er staan geen geheimen op, dus deze link mag iedereen hebben.',
+		dashboardOpen: 'Scorebord openen'
+	},
+
+	cards: {
+		codesTitle: 'Wie heeft welke kaart?',
+		codesHint:
+			'Deel bij de start de enveloppen uit volgens deze lijst. Na elke gemelde uitschakeling zie je hier wie welke kaart heeft.',
+		replacedBy: 'vervangen door',
+		printTitle: 'Kaarten printen',
+		printWarning:
+			'Pas op: in de pdf staan alle missies en doelwitten. Laat iemand die niet meespeelt de kaarten printen en knippen.',
+		printHow:
+			'Print op A4, dubbelzijdig, omslaan langs de lange zijde, op 100% (ware grootte). Maak eerst een testprint van één vel. Schrijf de code van elke kaart op een envelop en bewaar de overige kaarten als reserve.',
+		download: 'Pdf downloaden',
+		downloadConfirm: 'De pdf bevat alle missies en doelwitten. Toch downloaden?',
+		fileName: 'missiekaarten.pdf'
+	},
+
+	manage: {
+		copyTitle: 'Nieuw spel op basis van dit spel',
+		copyHint:
+			'Maak een kopie met dezelfde spelers, moderators en missies. In de kopie kun je alles weer aanpassen en opnieuw loten. Dit spel blijft gewoon bestaan.',
+		copyLinks: 'De kopie heeft nieuwe links, ook voor jou. Bewaar die van jou meteen.',
+		copyName: 'Naam van het nieuwe spel',
+		copySubmit: 'Kopie maken',
 		reopenTitle: 'Loting ongedaan maken',
 		reopenWarning:
-			'Hiermee kun je spelers en missies weer aanpassen. Alle codes vervallen, dus al geprinte kaarten zijn niet meer geldig.',
+			'Hiermee kun je spelers en missies in dit spel weer aanpassen. Alle codes en gemelde uitschakelingen vervallen, en al geprinte kaarten zijn niet meer geldig.',
 		reopenConfirm: (name: string) => `Typ "${name}" om te bevestigen`,
 		reopenSubmit: 'Loting ongedaan maken'
+	},
+
+	dashboard: {
+		title: 'Scorebord',
+		waiting: 'Het spel begint binnenkort. Vertrouw niemand.',
+		leaderboard: 'Topagenten',
+		noKills: 'Nog niemand is uitgeschakeld. Verdacht rustig…',
+		kills: (n: number) => count(n, 'uitschakeling', 'uitschakelingen'),
+		living: (n: number) => `Nog in het spel (${n})`,
+		out: (n: number) => `Uitgeschakeld (${n})`,
+		nobodyOut: 'Nog niemand',
+		stopped: 'gestopt',
+		rulesTitle: 'Zo werkt het',
+		rules: [
+			'Op je kaart staan een geheime missie en je doelwit.',
+			'Laat je doelwit de missie uitvoeren zonder dat die het doorheeft.',
+			'Gelukt? Dan ligt je doelwit eruit en krijg jij die kaart, met je volgende missie en doelwit.',
+			'Meld elke uitschakeling bij een moderator.',
+			'Is je missie echt onhaalbaar? Vraag een moderator om een andere.',
+			'Wie als laatste overblijft, wint.'
+		],
+		winner: (name: string) => `${name} wint!`,
+		winnerHint: 'De laatste agent die overblijft.',
+		stale: (time: string) => `Geen verbinding. Stand van ${time}.`,
+		badLink: 'Dit scorebord bestaat niet. Vraag een moderator om de juiste link.'
 	},
 
 	errors: {
@@ -166,6 +247,13 @@ export const nl = {
 		not_ready: 'Het spel kan nog niet starten. Bekijk wat er nog ontbreekt.',
 		unknown_code: 'Deze code bestaat niet in dit spel.',
 		code_already_swapped: 'Deze kaart is al omgeruild. Kijk in de lijst voor de nieuwe code.',
+		card_finished: 'Het doelwit van deze kaart is al uit het spel. Deze kaart is klaar.',
+		unknown_player: 'Deze speler zit niet in dit spel.',
+		already_out: 'Deze speler is al uit het spel.',
+		game_finished: 'Het spel is afgelopen: er is nog maar één speler over.',
+		wrong_killer:
+			'Dit klopt niet met de loting: deze speler had het slachtoffer niet als doelwit. Controleer beide namen.',
+		not_latest: 'Je kunt alleen de laatste uitschakeling ongedaan maken.',
 		code_not_in_play: 'Dit is een reservekaart. Die is niet in het spel.',
 		no_spare_left: 'Er is geen reservekaart meer die bij dit doelwit past.',
 		wrong_confirmation: 'De naam van het spel klopt niet.'

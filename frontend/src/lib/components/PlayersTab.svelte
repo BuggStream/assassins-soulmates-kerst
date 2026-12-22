@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { attempt, type GameApi } from '#lib/api.ts';
+	import { copyText } from '#lib/copy.ts';
 	import { nl } from '#lib/nl.ts';
 	import type { Game, Player } from '#lib/types.ts';
+	import ImportPlayers from './ImportPlayers.svelte';
 
 	interface Props {
 		game: Game;
@@ -57,14 +59,9 @@
 	const linkOf = (player: Player) => `${location.origin}/spel/${player.token}`;
 
 	async function copy(player: Player) {
-		try {
-			await navigator.clipboard.writeText(linkOf(player));
-			copiedId = player.id;
-			setTimeout(() => (copiedId = null), 2000);
-		} catch {
-			// Browsers only allow the clipboard on HTTPS and localhost.
-			prompt(nl.players.copyManually, linkOf(player));
-		}
+		if (!(await copyText(linkOf(player)))) return;
+		copiedId = player.id;
+		setTimeout(() => (copiedId = null), 2000);
 	}
 
 	function share(player: Player) {
@@ -101,6 +98,7 @@
 			</label>
 			<button class="primary" disabled={busy}>{nl.players.add}</button>
 		</form>
+		<ImportPlayers {api} {refresh} />
 	{/if}
 	{#if error}<p class="notice error" role="alert">{error}</p>{/if}
 
@@ -144,7 +142,7 @@
 						<div class="row">
 							{#if player.token}
 								<button onclick={() => copy(player)}>
-									{copiedId === player.id ? nl.players.copied : nl.players.copyLink}
+									{copiedId === player.id ? nl.copied : nl.copyLink}
 								</button>
 								{#if canShare && player.id !== game.me.id}
 									<button onclick={() => share(player)}>{nl.players.shareLink}</button>
@@ -189,6 +187,10 @@
 		justify-content: space-between;
 		gap: 1rem;
 		min-height: 2.25rem;
+	}
+
+	.player label {
+		min-height: 2.75rem;
 	}
 
 	.name {

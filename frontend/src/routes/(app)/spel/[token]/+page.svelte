@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { ApiError, gameApi } from '#lib/api.ts';
+	import CardsTab from '#lib/components/CardsTab.svelte';
+	import GameTitle from '#lib/components/GameTitle.svelte';
+	import ManageTab from '#lib/components/ManageTab.svelte';
 	import MissionsTab from '#lib/components/MissionsTab.svelte';
 	import PlayTab from '#lib/components/PlayTab.svelte';
 	import PlayersTab from '#lib/components/PlayersTab.svelte';
@@ -17,10 +20,21 @@
 	let chosen = $state<Tab | null>(null);
 
 	const tabs = $derived<Tab[]>(
-		game?.status === 'started' ? ['play', 'players'] : ['players', 'missions', 'start']
+		game?.status !== 'started'
+			? ['players', 'missions', 'start']
+			: game.me.isOrganiser
+				? ['play', 'cards', 'players', 'manage']
+				: ['play', 'cards', 'players']
 	);
+	// Until somebody is out, handing out the cards is what matters.
 	const fallback = $derived<Tab>(
-		game?.status === 'started' ? 'play' : game?.me.isOrganiser ? 'players' : 'missions'
+		game?.status === 'started'
+			? game.out.length > 0
+				? 'play'
+				: 'cards'
+			: game?.me.isOrganiser
+				? 'players'
+				: 'missions'
 	);
 	const tab = $derived(chosen && tabs.includes(chosen) ? chosen : fallback);
 
@@ -40,6 +54,11 @@
 		}
 	}
 
+	function open(name: Tab) {
+		chosen = name;
+		refresh();
+	}
+
 	function refreshIfVisible() {
 		if (document.visibilityState === 'visible') refresh();
 	}
@@ -56,13 +75,10 @@
 <svelte:head><title>{game?.name ?? nl.brand} | {nl.brand}</title></svelte:head>
 
 {#if game}
-	<div class="heading">
-		<h1>{game.name}</h1>
-		<p>{nl.greeting(game.me.name, game.me.isOrganiser)}</p>
-	</div>
+	<GameTitle {game} {api} {refresh} />
 	<nav aria-label={nl.tabsLabel}>
 		{#each tabs as name (name)}
-			<button aria-current={tab === name ? 'page' : undefined} onclick={() => (chosen = name)}>
+			<button aria-current={tab === name ? 'page' : undefined} onclick={() => open(name)}>
 				{nl.tabs[name]}
 			</button>
 		{/each}
@@ -72,7 +88,13 @@
 	{#if tab === 'players'}
 		<PlayersTab {game} {api} {refresh} />
 	{:else if game.status === 'started'}
-		<PlayTab {game} {api} {refresh} />
+		{#if tab === 'cards'}
+			<CardsTab {game} {api} />
+		{:else if tab === 'manage'}
+			<ManageTab {game} {api} {refresh} />
+		{:else}
+			<PlayTab {game} {api} {refresh} />
+		{/if}
 	{:else if tab === 'missions'}
 		<MissionsTab {game} {api} {refresh} />
 	{:else}
@@ -93,7 +115,6 @@
 {/if}
 
 <style>
-	.heading,
 	.loading {
 		padding: 0.5rem 0.25rem 1.25rem;
 		color: var(--paper);
@@ -107,7 +128,8 @@
 	/* Dossier tabs that sit on top of the paper. */
 	nav button {
 		flex: 1;
-		padding-inline: 0.4rem;
+		min-width: 0;
+		padding-inline: 0.25rem;
 		border: 0;
 		border-radius: 6px 6px 0 0;
 		background: var(--night-soft);

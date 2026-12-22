@@ -1,9 +1,11 @@
+use std::collections::HashSet;
+
 use axum::{
     Json,
     extract::{Path, State},
     http::StatusCode,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 
 use super::require_setup;
@@ -77,6 +79,64 @@ pub async fn create(
         .await?;
     tx.commit().await?;
     Ok(StatusCode::CREATED)
+}
+
+#[derive(Deserialize)]
+pub struct Import {
+    names: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct Imported {
+    added: usize,
+    /// Names that were already taken, each reported once.
+    skipped: Vec<String>,
+}
+
+/// Adds many players at once. Blank entries are ignored.
+pub async fn import(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(body): Json<Import>,
+) -> ApiResult<Json<Imported>> {
+    viewer.require_organiser()?;
+
+    let mut tx = state.db.begin().await?;
+    require_setup(&mut tx, viewer.game_id).await?;
+    let existing: Vec<String> = sqlx::query_scalar("SELECT name FROM players WHERE game_id = ?")
+        .bind(viewer.game_id)
+        .fetch_all(&mut *tx)
+        .await?;
+    let mut taken: HashSet<String> = existing.iter().map(|name| name.to_lowercase()).collect();
+
+    let mut added = 0;
+    let mut skipped: Vec<String> = Vec::new();
+    let mut reported = HashSet::new();
+    for raw in &body.names {
+        let name = match input::player_name(raw) {
+            Ok(name) => name,
+            Err(ApiError::Client(_, "name_empty")) => continue,
+            Err(error) => return Err(error),
+        };
+        let key = name.to_lowercase();
+        if !taken.insert(key.clone()) {
+            if reported.insert(key) {
+                skipped.push(name);
+            }
+            continue;
+        }
+        if taken.len() > MAX_PLAYERS {
+            return Err(ApiError::conflict("too_many_players"));
+        }
+        sqlx::query("INSERT INTO players (game_id, name) VALUES (?, ?)")
+            .bind(viewer.game_id)
+            .bind(name)
+            .execute(&mut *tx)
+            .await?;
+        added += 1;
+    }
+    tx.commit().await?;
+    Ok(Json(Imported { added, skipped }))
 }
 
 /// Renames a player, or gives or takes the moderator role. Taking it revokes

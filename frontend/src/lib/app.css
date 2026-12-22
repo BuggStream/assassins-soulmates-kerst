@@ -18,10 +18,12 @@
 	box-sizing: border-box;
 }
 
+html {
+	background: var(--night);
+}
+
 body {
 	margin: 0;
-	min-height: 100vh;
-	background: var(--night);
 	color: var(--ink);
 	font: 1rem/1.5 var(--body);
 }
@@ -38,7 +40,7 @@ body {
 }
 
 .brand {
-	font: 1.3rem/1.2 var(--display);
+	font: clamp(1rem, 0.8rem + 1.2vw, 1.3rem) / 1.25 var(--display);
 }
 
 .stamp {
@@ -55,7 +57,8 @@ body {
 main {
 	max-width: 46rem;
 	margin: 0 auto;
-	padding: 0 0.75rem 4rem;
+	/* Leaves the scene at the bottom of the page visible. */
+	padding: 0 0.75rem calc(var(--scene-height, 0px) + 2rem);
 }
 
 h1,
@@ -82,6 +85,7 @@ h3 {
 
 p {
 	margin: 0;
+	overflow-wrap: anywhere;
 }
 
 .paper {
@@ -160,7 +164,8 @@ input[type='checkbox'] {
 	accent-color: var(--green);
 }
 
-button {
+button,
+a.button {
 	min-height: 2.75rem;
 	padding: 0.5rem 1rem;
 	border: 1px solid var(--ink);
@@ -171,7 +176,8 @@ button {
 	cursor: pointer;
 }
 
-button:hover:not(:disabled) {
+button:hover:not(:disabled),
+a.button:hover {
 	background: var(--paper-dark);
 }
 
@@ -211,6 +217,29 @@ ul.plain {
 ul.plain > li {
 	padding: 0.75rem 0;
 	border-top: 1px solid var(--line);
+}
+
+.split {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+}
+
+a.button {
+	display: inline-flex;
+	align-items: center;
+	text-decoration: none;
+}
+
+summary {
+	padding: 0.5rem 0;
+	font: 1.05rem/1.4 var(--display);
+	cursor: pointer;
+}
+
+details[open] > summary {
+	margin-bottom: 0.5rem;
 }
 
 .code {

@@ -1,5 +1,5 @@
 import { nl } from './nl.ts';
-import type { Game } from './types.ts';
+import type { Dashboard, Game } from './types.ts';
 
 export class ApiError extends Error {
 	constructor(public code: string) {
@@ -37,6 +37,10 @@ export async function createGame(
 	return (await response.json()).token;
 }
 
+export async function loadDashboard(token: string): Promise<Dashboard> {
+	return (await request('GET', '/dashboard', token)).json();
+}
+
 export interface MissionInput {
 	text: string;
 	targetId: number | null;
@@ -49,6 +53,12 @@ export function gameApi(token: string) {
 	};
 	return {
 		load: async (): Promise<Game> => (await request('GET', '/game', token)).json(),
+		renameGame: (name: string) => send('PATCH', '/game', { name }),
+		/** Returns the organiser's secret for the new game. */
+		copyGame: async (name: string): Promise<string> =>
+			(await (await request('POST', '/game/copy', token, { name })).json()).token,
+		importPlayers: async (names: string[]): Promise<{ added: number; skipped: string[] }> =>
+			(await request('POST', '/players/import', token, { names })).json(),
 		addPlayer: (name: string) => send('POST', '/players', { name }),
 		updatePlayer: (id: number, change: { name?: string; isModerator?: boolean }) =>
 			send('PATCH', `/players/${id}`, change),
@@ -58,6 +68,9 @@ export function gameApi(token: string) {
 		deleteMission: (id: number) => send('DELETE', `/missions/${id}`),
 		start: () => send('POST', '/game/start'),
 		reopen: (confirmName: string) => send('POST', '/game/reopen', { confirmName }),
+		eliminate: (victimId: number, killerId: number | null) =>
+			send('POST', '/game/eliminations', { victimId, killerId }),
+		undoElimination: (victimId: number) => send('DELETE', `/game/eliminations/${victimId}`),
 		swap: async (code: string): Promise<{ oldCode: string; newCode: string }> =>
 			(await request('POST', '/game/swap', token, { code })).json(),
 		cards: async (): Promise<Blob> => (await request('GET', '/game/cards.pdf', token)).blob()
