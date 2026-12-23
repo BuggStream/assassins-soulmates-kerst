@@ -86,6 +86,7 @@ fn api() -> Router<AppState> {
         .route("/admin/session", post(admin::log_in).delete(admin::log_out))
         .route("/admin/games", get(admin::list))
         .route("/admin/games/{key}", get(admin::view).delete(admin::delete))
+        .route("/admin/games/{key}/organiser", get(admin::organiser_link))
         .fallback(async || ApiError::NOT_FOUND)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(TimeoutLayer::with_status_code(

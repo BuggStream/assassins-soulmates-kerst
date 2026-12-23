@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import type { AdminApi } from '#lib/api.ts';
 	import { ask } from '#lib/dialog.svelte.ts';
 	import { nl } from '#lib/nl.ts';
@@ -32,6 +33,12 @@
 		error = await run(async () => (details = await api.game(game.key)));
 	}
 
+	async function openAsOrganiser() {
+		busy = true;
+		error = await run(async () => goto(`/spel/${await api.organiser(game.key)}`));
+		busy = false;
+	}
+
 	async function remove() {
 		if (!(await ask(nl.admin.confirmRemove(game.name), nl.remove))) return;
 		busy = true;
@@ -42,7 +49,7 @@
 </script>
 
 <li class="stack">
-	<div class="split">
+	<div class="summary">
 		<button class="game" aria-expanded={open} aria-controls="{id}-details" onclick={toggle}>
 			<span class="name">{game.name}</span>
 			<span class="muted">
@@ -50,9 +57,14 @@
 				{nl.admin.counts(game)}
 			</span>
 		</button>
-		<button class="quiet" disabled={busy} onclick={remove}>
-			{nl.remove}<span class="hidden"> {game.name}</span>
-		</button>
+		<div class="actions">
+			<button disabled={busy} onclick={openAsOrganiser}>
+				{nl.admin.openAsOrganiser}<span class="hidden">: {game.name}</span>
+			</button>
+			<button class="quiet" disabled={busy} onclick={remove}>
+				{nl.remove}<span class="hidden"> {game.name}</span>
+			</button>
+		</div>
 	</div>
 	{#if error}<p class="notice error" role="alert">{error}</p>{/if}
 	<div id="{id}-details" class="details stack" hidden={!open}>
@@ -106,9 +118,21 @@
 </li>
 
 <style>
+	/* The buttons move below the name on a phone. */
+	.summary {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem 1rem;
+	}
+
+	.actions {
+		display: flex;
+	}
+
 	.game {
 		display: grid;
-		flex: 1;
+		flex: 1 1 14rem;
 		min-width: 0;
 		padding-inline: 0;
 		border-color: transparent;

@@ -246,7 +246,8 @@ export const nl = {
 		logIn: 'Inloggen',
 		logOut: 'Uitloggen',
 		spoilers:
-			'Speel je zelf mee? Open je eigen spel dan niet: je ziet meteen alle missies en doelwitten, ook die over jou. Verwijderen kan zonder het spel te openen.',
+			'Speel je zelf mee? Klap je eigen spel dan niet open: je ziet meteen alle missies en doelwitten, ook die over jou. Ben je niet zelf de organisator, open het dan ook niet als organisator.',
+		openAsOrganiser: 'Openen als organisator',
 		empty: 'Er zijn nog geen spellen.',
 		status: { setup: 'In voorbereiding', started: 'Bezig', finished: 'Afgelopen' },
 		created: (at: string) =>

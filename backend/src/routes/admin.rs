@@ -1,5 +1,6 @@
-//! The admin panel: every game on this server, with all its secrets except the
-//! moderators' links. Nothing is hidden here, unlike in `visibility.rs`.
+//! The admin panel: every game on this server, with all its secrets. Nothing is
+//! hidden here, unlike in `visibility.rs`. Of the moderators' links it only gives
+//! the organiser's, and only when asked for.
 //!
 //! Games are addressed by their dashboard token. SQLite gives the id of a
 //! deleted game to a new one, so an outdated screen could delete the wrong game.
@@ -229,6 +230,28 @@ pub async fn view(
         })
         .collect();
     Ok(Json(GameDetails { players, missions }))
+}
+
+#[derive(Serialize)]
+pub struct OrganiserLink {
+    token: String,
+}
+
+/// Lets the admin into a game as its organiser.
+pub async fn organiser_link(
+    State(state): State<AppState>,
+    _: Admin,
+    Path(key): Path<String>,
+) -> ApiResult<Json<OrganiserLink>> {
+    let token = sqlx::query_scalar(
+        "SELECT players.token FROM players JOIN games ON games.id = players.game_id
+         WHERE games.dashboard_token = ? AND players.is_organiser",
+    )
+    .bind(key)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or(ApiError::NOT_FOUND)?;
+    Ok(Json(OrganiserLink { token }))
 }
 
 /// Deletes a game for good. Everything in it goes along, so all its links stop
