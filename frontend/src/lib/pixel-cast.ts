@@ -244,6 +244,18 @@ const BAUBLES = [
 	{ x: 1, y: -19, ramp: RAMPS.red }
 ];
 
+/** A Santa hat with its tip hanging down on the right. */
+const HAT = [
+	'....hhRR....',
+	'...hRRRRRr..',
+	'..hRRRRrRRr.',
+	'..hRRRRr.rRr',
+	'.hRRRRRRr.ww',
+	'.RRRRRRRr.ws',
+	'wwwwwwwwws..',
+	'wwwwwwwwss..'
+];
+
 /** A thin layer of snow on top, a bit thicker here and there. */
 function snowOn(branch: Drawing) {
 	const tops = new Map<number, number>();
@@ -256,7 +268,7 @@ function snowOn(branch: Drawing) {
 }
 
 function tree(drawing: Drawing) {
-	const { fur, pine, gold } = RAMPS;
+	const { fur, pine, red, white } = RAMPS;
 	drawing.part((trunk) => trunk.limb([0, -4], [0, -1.6], 1.8, fur));
 	BRANCHES.forEach(({ y, reach, height }, layer) =>
 		drawing.part((part) => {
@@ -278,15 +290,10 @@ function tree(drawing: Drawing) {
 			bauble.map(['ab', 'bc'], x, y, { a: ramp[3], b: ramp[2], c: ramp[1] }, ramp[0])
 		);
 	}
-	drawing.part((star) =>
-		star.map(
-			['..y..', '.yyy.', 'yywyy', '.yyy.', '.y.y.'],
-			-2,
-			-28,
-			{ y: gold[2], w: gold[3] },
-			gold[0]
-		)
-	);
+	drawing.part((hat) => {
+		hat.map(HAT, -5, -30, { h: red[3], R: red[2], r: red[1] }, red[0]);
+		hat.map(HAT, -5, -30, { w: white[2], s: white[1] }, white[0]);
+	});
 }
 
 /** Eyes in the dark between the branches. */
