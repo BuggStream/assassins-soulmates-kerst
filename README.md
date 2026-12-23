@@ -26,9 +26,9 @@ Set `CREATE_PASSWORD` in `.env` to a long random password. Then either use the [
 docker compose up -d --build
 ```
 
-The app listens on `127.0.0.1:8080`. Put your own HTTPS proxy in front of it. Don't expose the app directly: it closes requests that stall halfway after 30 seconds, but leaves connections that never send complete headers to the proxy.
+The app listens on `127.0.0.1:8080`. Put your own HTTPS proxy in front of it, for example [Caddy](#on-the-internet-behind-caddy). Don't expose the app directly: it closes requests that stall halfway after 30 seconds, but leaves connections that never send complete headers to the proxy.
 
-**The links are the only login.** Anyone who has a `/spel/...` link can use it, so always use HTTPS and keep paths under `/spel/` out of your proxy's access logs. The home page lists the links opened in that browser, so remove them from the list on a shared device.
+**The links are the only login.** Anyone who has a `/spel/...` link can use it, so always use HTTPS and keep paths under `/spel/` and `/dashboard/` out of your proxy's access logs. The home page lists the links opened in that browser, so remove them from the list on a shared device.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -52,7 +52,55 @@ The server only needs `compose.yaml` and `.env`. To install or update:
 docker compose pull && docker compose up -d
 ```
 
+The image is also rebuilt every Monday morning with the latest fixes in its base images, so update now and then even if the app itself didn't change. [Make a backup](#backup) first: an older version may refuse a database that a newer one has opened.
+
 To go back to an older version, replace `latest` in `compose.yaml` with the full commit hash of that version.
+
+### On the internet, behind Caddy
+
+This assumes that Caddy runs in a container of its own. Give the app a network that it shares with only Caddy, and that leads nowhere else. Even someone who breaks into the app then can't reach the internet, the server or your other containers. This needs Docker 28 or newer:
+
+```bash
+docker network create --internal -o com.docker.network.bridge.gateway_mode_ipv4=isolated proxy_kerst
+```
+
+In `compose.yaml`, remove `ports`, which doesn't work on such a network, and connect the app to it. Keep the other settings: they limit what an intruder could do inside the container.
+
+```yaml
+services:
+  app:
+    # ...
+    networks: [proxy_kerst]
+
+networks:
+  proxy_kerst:
+    external: true
+```
+
+Connect Caddy to the same network, next to a normal one that it needs for its own traffic. A minimal site in the `Caddyfile`:
+
+```
+kerst.example.com {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	request_body {
+		max_size 128KB
+	}
+	# Links contain secrets, so keep them out of the log.
+	@links path /spel/* /dashboard/*
+	log_skip @links
+	reverse_proxy app:8080
+}
+```
+
+Before you open it to everyone:
+
+- Use long random passwords that you use nowhere else. An intruder in the container could read them.
+- The app can still reach the sites that Caddy serves. If one of those trusts visitors from private addresses, exclude the app's network there.
+- Never mount `docker.sock` into a container that is reachable from outside.
+- Install updates for the server and Docker automatically. A bug in those is the main way left from the container to the server.
+- Turn on two-factor authentication for GitHub. Whoever can change `main` decides what your server runs after the next update.
+- Wrong passwords are counted per visitor, using the address that Caddy passes on. If another proxy or a CDN sits in front of Caddy, set `trusted_proxies` there, or all visitors count as one.
 
 ### Admin panel
 
@@ -73,6 +121,12 @@ docker compose stop && docker compose cp app:/data ../kerst-backup-$(date +%F-%H
 ```
 
 The backup contains all missions and links, so keep it private and out of Git. `docker compose down` keeps the data. `docker compose down -v` deletes it.
+
+To restore a backup, put it back under the user id that the app runs as. This replaces everything in the current database:
+
+```bash
+docker compose stop && tar -C ../kerst-backup-<date> --owner=10001 --group=10001 -c . | docker compose cp - app:/data && docker compose start
+```
 
 ## Organising a game
 
@@ -120,7 +174,9 @@ Players who are not moderators only see the dashboard. Whoever has the admin pas
 - The organiser has all moderator links, and could open someone else's view. This includes a moderator who made a copy, which has the same missions.
 - A moderator who is the target of a swapped mission may get a general mission they recognise if there is no personal spare left.
 - The check on eliminations can confirm a guess about who hunts whom. So can reporting that someone stopped and undoing it, which briefly shows who inherits their card. Moderators are trusted not to use it that way.
-- After 10 wrong passwords within a minute, nobody can create a new game until a minute has passed. Existing games keep working. The admin password has the same limit of its own.
+- After 10 wrong passwords within a minute, a visitor has to wait a minute before creating a new game. Existing games keep working. The admin password has the same limit of its own. After 1000 wrong ones within a minute from all visitors together, everybody has to wait.
+- There can be 100 games at a time. Delete old ones in the admin panel.
+- Cards are made for one game at a time. A second PDF waits for the first, which takes seconds at most.
 
 ## Development
 

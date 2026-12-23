@@ -12,6 +12,22 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - data:/data
+    # Everything below limits what an intruder in the container could do.
+    # Only /data is writable.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # The largest possible PDF fits. Beyond this only the app restarts, and the
+    # rest of the server doesn't notice.
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 1
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"
 
 volumes:
   data:

@@ -259,6 +259,11 @@ pub async fn cards_pdf(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<impl IntoResponse> {
+    let turn = state
+        .pdf_turn
+        .acquire_owned()
+        .await
+        .map_err(anyhow::Error::from)?;
     let mut tx = state.db.begin().await?;
     require_started(&mut tx, viewer.game_id).await?;
     let cards: Vec<Card> = sqlx::query_as(
@@ -272,9 +277,13 @@ pub async fn cards_pdf(
     .await?;
     drop(tx);
 
-    let bytes = tokio::task::spawn_blocking(move || pdf::render(&cards))
-        .await
-        .map_err(anyhow::Error::from)??;
+    let bytes = tokio::task::spawn_blocking(move || {
+        // Rendering goes on when the client hangs up, so the turn ends here.
+        let _turn = turn;
+        pdf::render(&cards)
+    })
+    .await
+    .map_err(anyhow::Error::from)??;
     Ok((
         [
             (header::CONTENT_TYPE, "application/pdf"),

@@ -8,10 +8,13 @@ use sqlx::SqliteConnection;
 use super::require_started;
 use crate::{
     AppState,
-    auth::{Viewer, new_token},
-    error::ApiResult,
+    auth::{Viewer, Visitor, new_token},
+    error::{ApiError, ApiResult},
     input,
 };
+
+/// Far more than needed. Stops anyone with a link from filling the disk with copies.
+const MAX_GAMES: i64 = 100;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,9 +32,10 @@ pub struct CreatedGame {
 /// Creates a game with its organiser as first player and moderator.
 pub async fn create(
     State(state): State<AppState>,
+    visitor: Visitor,
     Json(body): Json<CreateGame>,
 ) -> ApiResult<(StatusCode, Json<CreatedGame>)> {
-    state.create_gate.check(&body.password)?;
+    state.create_gate.check(visitor, &body.password)?;
     let name = input::game_name(&body.name)?;
     let organiser = input::player_name(&body.organiser_name)?;
     let token = new_token();
@@ -52,6 +56,12 @@ pub async fn create(
 }
 
 async fn insert_game(db: &mut SqliteConnection, name: &str) -> ApiResult<i64> {
+    let games: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM games")
+        .fetch_one(&mut *db)
+        .await?;
+    if games >= MAX_GAMES {
+        return Err(ApiError::conflict("too_many_games"));
+    }
     let result = sqlx::query("INSERT INTO games (name, dashboard_token) VALUES (?, ?)")
         .bind(name)
         .bind(new_token())
