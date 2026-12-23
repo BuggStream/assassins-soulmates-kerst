@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  IMAGE: buggstream/assassins-soulmates-kerst
+  IMAGE: ghcr.io/buggstream/assassins-soulmates-kerst
 
 jobs:
   backend:
@@ -63,22 +63,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
-          tags: |
-            ghcr.io/${{ env.IMAGE }}:latest
-            ghcr.io/${{ env.IMAGE }}:${{ github.sha }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
+          tags: tested
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Check that the image works
         run: |
-          docker run -d --name app -e CREATE_PASSWORD=test -p 127.0.0.1:8080:8080 "ghcr.io/$IMAGE:latest"
+          docker run -d --name app -e CREATE_PASSWORD=test -p 127.0.0.1:8080:8080 tested
           trap 'docker logs app' EXIT
           curl -sSf --retry 10 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/ | grep -q '<html'
           curl -sSf --json '{"name":"Test","organiserName":"Anna","password":"test"}' http://127.0.0.1:8080/api/games | grep -q token
@@ -91,6 +87,18 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Nothing is compiled again: every layer is still there from the first step.
+      # `docker push` doesn't work here, the registry answers "unknown blob".
       - name: Publish
         if: github.ref == 'refs/heads/main'
-        run: docker push --all-tags "ghcr.io/$IMAGE"
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          provenance: false
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
