@@ -131,7 +131,7 @@ docker compose stop && tar -C ../kerst-backup-<date> --owner=10001 --group=10001
 ## Organising a game
 
 1. **Create the game** with the shared password. You become the organiser, a moderator and a player. Save your own link; it cannot be recovered without it.
-2. **Add the players**, one by one or as a comma-separated list, and make at least one other person a moderator. Names must be unique, because the cards show only a name.
+2. **Add the players**, one by one or as a comma-separated list, and make at least one other person a moderator. Names must be unique, because the cards show only a name. Moderators can help to add players, but only you decide who is a moderator.
 3. **Send each moderator their own link** privately. Links are personal: they decide which missions stay hidden.
 4. **Write missions** together. Aim for at least two personal missions per moderator and some extra general ones, so there are spares to swap in.
 5. **Start** once the checklist is complete. Any moderator can do this. Players and missions are then locked.
@@ -164,7 +164,8 @@ Preferably have someone who isn't playing do steps 6 and 7, since the PDF contai
 | Start, download the PDF, swap, report eliminations | Yes | Yes |
 | Name and code list after the start | Yes | Yes |
 | Copy the game after the start | Yes | Yes |
-| Manage players and moderators, see all links, rename the game, undo the draw | No | Yes |
+| Add, rename and remove players before the start | Yes, except moderators | Yes |
+| Choose moderators, see all links, rename the game, undo the draw | No | Yes |
 
 Players who are not moderators only see the dashboard. Whoever has the admin password sees everything in every game, and can open it as its organiser.
 

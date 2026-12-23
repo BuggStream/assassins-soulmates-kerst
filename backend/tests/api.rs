@@ -333,39 +333,112 @@ async fn oversized_requests_are_refused() {
 }
 
 #[tokio::test]
-async fn only_the_organiser_manages_players_and_sees_links() {
+async fn moderators_manage_ordinary_players() {
     let game = Game::new().await;
-    let view = game.app.view(&game.bram).await;
-    assert!(
-        view["players"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|p| p.get("token").is_none())
-    );
+    let named = |name: &str| json!({ "name": name });
+    let path = async |name: &str| format!("/players/{}", game.id(name).await);
 
-    let cees = format!("/players/{}", game.id("Cees").await);
-    for reply in [
-        game.app
-            .post("/players", &game.bram, json!({ "name": "Eva" }))
-            .await,
-        game.app
-            .patch(&cees, &game.bram, json!({ "name": "Eva" }))
-            .await,
-        game.app.delete(&cees, &game.bram).await,
-    ] {
-        reply.fails(StatusCode::FORBIDDEN, "organiser_only");
+    game.app
+        .post("/players", &game.bram, named("Eva"))
+        .await
+        .ok();
+    let cees = path("Cees").await;
+    game.app.patch(&cees, &game.bram, named("Kees")).await.ok();
+    let daan = path("Daan").await;
+    game.app.delete(&daan, &game.bram).await.ok();
+    let view = game.app.view(&game.anna).await;
+    assert_eq!(names(&view["players"]), ["Anna", "Bram", "Eva", "Kees"]);
+
+    // Not other moderators, nor themselves.
+    game.app
+        .post(
+            "/players",
+            &game.anna,
+            json!({ "name": "Fien", "isModerator": true }),
+        )
+        .await
+        .ok();
+    for name in ["Anna", "Bram", "Fien"] {
+        let path = path(name).await;
+        for reply in [
+            game.app.patch(&path, &game.bram, named("Gijs")).await,
+            game.app.delete(&path, &game.bram).await,
+        ] {
+            reply.fails(StatusCode::FORBIDDEN, "organiser_only");
+        }
     }
 
     game.app
-        .post("/players", &game.anna, json!({ "name": "cees" }))
+        .post("/players", &game.anna, named("kees"))
         .await
         .fails(StatusCode::CONFLICT, "name_taken");
-    let anna = format!("/players/{}", game.id("Anna").await);
+    let anna = path("Anna").await;
     game.app
         .delete(&anna, &game.anna)
         .await
         .fails(StatusCode::CONFLICT, "organiser_is_fixed");
+}
+
+#[tokio::test]
+async fn only_the_organiser_gives_the_role_and_sees_links() {
+    let game = Game::new().await;
+    // Also not to a player Bram added.
+    game.app
+        .post("/players", &game.bram, json!({ "name": "Eva" }))
+        .await
+        .ok();
+    let before = game.app.view(&game.anna).await;
+    game.app
+        .post(
+            "/players",
+            &game.bram,
+            json!({ "name": "Fien", "isModerator": true }),
+        )
+        .await
+        .fails(StatusCode::FORBIDDEN, "organiser_only");
+    for name in ["Anna", "Bram", "Cees", "Eva"] {
+        let path = format!("/players/{}", game.id(name).await);
+        for is_moderator in [true, false] {
+            // An allowed change along with it doesn't go through either.
+            let body = json!({ "name": "Gijs", "isModerator": is_moderator });
+            game.app
+                .patch(&path, &game.bram, body)
+                .await
+                .fails(StatusCode::FORBIDDEN, "organiser_only");
+        }
+    }
+    assert_eq!(game.app.view(&game.anna).await, before);
+
+    let eva = format!("/players/{}", game.id("Eva").await);
+    game.app
+        .patch(&eva, &game.anna, json!({ "isModerator": true }))
+        .await
+        .ok();
+    let for_anna = game.app.view(&game.anna).await;
+    assert!(player(&for_anna, "Eva")["token"].is_string());
+    let for_bram = game.app.view(&game.bram).await;
+    for p in for_bram["players"].as_array().unwrap() {
+        assert!(p.get("token").is_none());
+    }
+}
+
+#[tokio::test]
+async fn moderators_cannot_change_players_after_the_start() {
+    let game = Game::new().await;
+    game.fill().await;
+    game.start().await;
+    let cees = format!("/players/{}", game.id("Cees").await);
+    let eva = json!({ "name": "Eva" });
+    for reply in [
+        game.app.post("/players", &game.bram, eva.clone()).await,
+        game.app
+            .post("/players/import", &game.bram, json!({ "names": ["Eva"] }))
+            .await,
+        game.app.patch(&cees, &game.bram, eva).await,
+        game.app.delete(&cees, &game.bram).await,
+    ] {
+        reply.fails(StatusCode::CONFLICT, "already_started");
+    }
 }
 
 #[tokio::test]
@@ -1129,9 +1202,10 @@ async fn importing_players_skips_duplicates_and_is_all_or_nothing() {
             .post("/players/import", token, json!({ "names": names }))
             .await
     };
-    import(&game.bram, json!(["Eva"]))
-        .await
-        .fails(StatusCode::FORBIDDEN, "organiser_only");
+    // Moderators can do this too.
+    import(&game.bram, json!(["Hugo"])).await.ok();
+    let hugo = format!("/players/{}", game.id("Hugo").await);
+    game.app.delete(&hugo, &game.bram).await.ok();
 
     let list = json!([
         " Eva ", "", "  ", "cees", "ZOË", "zoë", "Zoë", "CEES", "Gijs"

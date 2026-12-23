@@ -20,7 +20,8 @@
 	let error = $state<string | null>(null);
 	let copiedId = $state<number | null>(null);
 
-	const editable = $derived(game.me.isOrganiser && game.status === 'setup');
+	const editable = $derived(game.status === 'setup');
+	const canEdit = (player: Player) => editable && (game.me.isOrganiser || !player.isModerator);
 	const canShare = typeof navigator.share === 'function';
 
 	async function run(action: () => Promise<unknown>) {
@@ -82,7 +83,7 @@
 	{#if game.status === 'started'}
 		<p class="muted">{nl.players.locked}</p>
 	{:else if !game.me.isOrganiser}
-		<p class="muted">{nl.players.readOnly}</p>
+		<p class="muted">{nl.players.notOrganiser}</p>
 	{/if}
 
 	{#if editable}
@@ -126,7 +127,7 @@
 						</span>
 						{#if player.isOrganiser}
 							<span class="muted">{nl.players.organiser}</span>
-						{:else if editable}
+						{:else if editable && game.me.isOrganiser}
 							<label class="row">
 								<input
 									type="checkbox"
@@ -140,7 +141,7 @@
 							<span class="muted">{nl.players.moderator}</span>
 						{/if}
 					</div>
-					{#if player.token || editable}
+					{#if player.token || canEdit(player)}
 						<div class="row">
 							{#if player.token}
 								<button onclick={() => copy(player)}>
@@ -150,7 +151,7 @@
 									<button onclick={() => share(player)}>{nl.players.shareLink}</button>
 								{/if}
 							{/if}
-							{#if editable}
+							{#if canEdit(player)}
 								<button
 									class="quiet"
 									onclick={() => (editing = { id: player.id, name: player.name })}
