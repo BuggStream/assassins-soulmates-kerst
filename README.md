@@ -58,7 +58,9 @@ To go back to an older version, replace `latest` in `compose.yaml` with the full
 
 Set `ADMIN_PASSWORD` to a long random password, restart the app and open `/admin`. It lists every game on the server: being prepared, in progress or finished. Click a game to see its players, missions, codes, eliminations and who hunts whom. You can also delete a game there, which cannot be undone and stops all its links from working.
 
-If you play along yourself, don't open your own game: it shows the missions about you. You can delete a game without opening it. The panel doesn't show the moderators' links.
+**Open as organiser** ("Openen als organisator") takes you into a game with the link of its organiser. You can then do everything the organiser can, and it looks to everyone as if the organiser did it. The link also ends up in the list of recent games on the home page, where it keeps working after you log out. Remove it there on a shared device.
+
+If you play along yourself, don't expand your own game: it shows the missions about you. Opening it as the organiser does so too, unless you are the organiser. You can delete a game without expanding it.
 
 You stay logged in until you close the browser tab, for at most 12 hours. Restarting the app logs everybody out.
 
@@ -110,7 +112,7 @@ Preferably have someone who isn't playing do steps 6 and 7, since the PDF contai
 | Copy the game after the start | Yes | Yes |
 | Manage players and moderators, see all links, rename the game, undo the draw | No | Yes |
 
-Players who are not moderators only see the dashboard. Whoever has the admin password sees everything in every game, except the moderators' links.
+Players who are not moderators only see the dashboard. Whoever has the admin password sees everything in every game, and can open it as its organiser.
 
 ## Known limits
 

@@ -1175,6 +1175,9 @@ async fn the_admin_panel_needs_its_own_password() {
             .await
             .fails(unauthorized, "logged_out");
         app.get(&key, token).await.fails(unauthorized, "logged_out");
+        app.get(&format!("{key}/organiser"), token)
+            .await
+            .fails(unauthorized, "logged_out");
         app.delete(&key, token)
             .await
             .fails(unauthorized, "logged_out");
@@ -1287,7 +1290,7 @@ async fn the_admin_sees_every_game_and_everything_in_it() {
         (json!("inPlay"), json!(d))
     );
     assert_eq!(state(&game.code_against(b).await).0, "done");
-    // Links to a game are nobody else's business.
+    // The links into a game are not part of this.
     assert!(!view.to_string().contains(&game.anna));
 
     game.eliminate(c, Some(a)).await.ok();
@@ -1296,6 +1299,41 @@ async fn the_admin_sees_every_game_and_everything_in_it() {
     let view = details().await;
     assert_eq!(player(&view, a)["card"], Value::Null);
     assert_eq!(player(&view, d)["killer"], Value::Null);
+}
+
+#[tokio::test]
+async fn the_admin_can_open_a_game_as_its_organiser() {
+    let game = Game::new().await;
+    game.fill().await;
+    game.app.add_mission(&game.anna, "ALGEMEEN-3", None).await;
+    game.start().await;
+    // In the copy somebody else is the organiser.
+    let copy = game
+        .app
+        .post("/game/copy", &game.bram, json!({ "name": "Kopie" }))
+        .await
+        .ok()
+        .json();
+
+    let admin = game.app.admin().await;
+    let list = game.app.get("/admin/games", &admin).await.ok().json();
+    for (name, organiser, token) in [
+        ("Kerst 2026", "Anna", json!(game.anna)),
+        ("Kopie", "Bram", copy["token"].clone()),
+    ] {
+        let games = list.as_array().unwrap();
+        let key = &games.iter().find(|g| g["name"] == name).unwrap()["key"];
+        let path = format!("/admin/games/{}/organiser", key.as_str().unwrap());
+        let link = game.app.get(&path, &admin).await.ok().json();
+        assert_eq!(link, json!({ "token": token }));
+        let me = &game.app.view(link["token"].as_str().unwrap()).await["me"];
+        assert_eq!(me["name"], organiser);
+        assert_eq!(me["isOrganiser"], true);
+    }
+    game.app
+        .get("/admin/games/weg/organiser", &admin)
+        .await
+        .fails(StatusCode::NOT_FOUND, "not_found");
 }
 
 #[tokio::test]

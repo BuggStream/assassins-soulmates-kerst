@@ -94,6 +94,9 @@ export function adminApi(token: string) {
 		games: async (): Promise<GameSummary[]> => (await request('GET', '/admin/games', token)).json(),
 		game: async (key: string): Promise<GameDetails> =>
 			(await request('GET', `/admin/games/${key}`, token)).json(),
+		/** Returns the secret of the organiser's own link. */
+		organiser: async (key: string): Promise<string> =>
+			(await (await request('GET', `/admin/games/${key}/organiser`, token)).json()).token,
 		deleteGame: (key: string) => request('DELETE', `/admin/games/${key}`, token),
 		logOut: () => request('DELETE', '/admin/session', token)
 	};
