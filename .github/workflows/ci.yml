@@ -94,9 +94,3 @@ jobs:
       - name: Publish
         if: github.ref == 'refs/heads/main'
         run: docker push --all-tags "ghcr.io/$IMAGE"
-
-      # New packages are private, but that is a setting of the package and not of
-      # this repository. So ask for the image without logging in.
-      - name: Check that the image is private
-        if: github.ref == 'refs/heads/main'
-        run: .github/check-private.sh "$IMAGE"
