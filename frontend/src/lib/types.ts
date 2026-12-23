@@ -3,7 +3,9 @@ export interface Player {
 	name: string;
 	isModerator: boolean;
 	isOrganiser: boolean;
-	/** Only present for the organiser. */
+	/** The organiser manages everybody, other moderators the players they added. */
+	canManage: boolean;
+	/** Only present for whoever manages this player. */
 	token?: string;
 }
 

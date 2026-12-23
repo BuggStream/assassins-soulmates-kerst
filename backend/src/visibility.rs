@@ -47,7 +47,12 @@ struct PlayerView {
     name: String,
     is_moderator: bool,
     is_organiser: bool,
-    /// Only the organiser gets these, to share the links.
+    #[serde(skip)]
+    added_by: Option<i64>,
+    /// See [`Viewer::manages`].
+    #[sqlx(skip)]
+    can_manage: bool,
+    /// Only for whoever manages this player, to share the link.
     #[serde(skip_serializing_if = "Option::is_none")]
     token: Option<String>,
 }
@@ -124,7 +129,8 @@ pub async fn game_view(db: &mut SqliteConnection, viewer: Viewer) -> ApiResult<G
             .await?;
 
     let mut players: Vec<PlayerView> = sqlx::query_as(
-        "SELECT id, name, is_moderator, is_organiser, token FROM players WHERE game_id = ?",
+        "SELECT id, name, is_moderator, is_organiser, added_by, token
+         FROM players WHERE game_id = ?",
     )
     .bind(viewer.game_id)
     .fetch_all(&mut *db)
@@ -137,8 +143,11 @@ pub async fn game_view(db: &mut SqliteConnection, viewer: Viewer) -> ApiResult<G
         started_phase(db, &viewer, &players).await?
     };
 
-    if !viewer.is_organiser {
-        players.iter_mut().for_each(|p| p.token = None);
+    for player in &mut players {
+        player.can_manage = viewer.manages(player.added_by);
+        if !player.can_manage {
+            player.token = None;
+        }
     }
     Ok(GameView {
         name,

@@ -66,7 +66,9 @@ export const nl = {
 			'Bewaar je eigen link goed. Dat is de enige zekere manier om terug te komen in dit spel.',
 		shareHint:
 			'Vink aan wie moderator is en stuur die persoon de eigen link. Deel een link nooit met iemand anders: wie hem opent, kan bijna alle missies lezen.',
-		readOnly: 'Alleen de organisator kan spelers toevoegen of wijzigen.',
+		yourPlayers:
+			'Jij kunt ook spelers toevoegen. Wie je zelf toevoegt, kun je wijzigen, verwijderen en moderator maken. De rest doet de organisator.',
+		dontOpen: 'Open de link van een ander ook niet zelf: daar staan de missies over jou.',
 		locked: 'Het spel is gestart, dus de spelers staan vast.',
 		newName: 'Naam van de speler',
 		add: 'Toevoegen',

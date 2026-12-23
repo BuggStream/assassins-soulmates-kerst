@@ -30,6 +30,12 @@ impl Viewer {
             Err(ApiError::FORBIDDEN)
         }
     }
+
+    /// Whether the viewer may change a player and share their link: the
+    /// organiser everybody's, other moderators those of players they added.
+    pub fn manages(&self, added_by: Option<i64>) -> bool {
+        self.is_organiser || added_by == Some(self.id)
+    }
 }
 
 impl FromRequestParts<AppState> for Viewer {

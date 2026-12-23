@@ -64,19 +64,22 @@ pub async fn create(
     viewer: Viewer,
     Json(body): Json<NewPlayer>,
 ) -> ApiResult<StatusCode> {
-    viewer.require_organiser()?;
     let name = input::player_name(&body.name)?;
 
     let mut tx = state.db.begin().await?;
     require_setup(&mut tx, viewer.game_id).await?;
     require_free_name(&mut tx, viewer.game_id, &name, None).await?;
-    sqlx::query("INSERT INTO players (game_id, name, is_moderator, token) VALUES (?, ?, ?, ?)")
-        .bind(viewer.game_id)
-        .bind(name)
-        .bind(body.is_moderator)
-        .bind(body.is_moderator.then(new_token))
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "INSERT INTO players (game_id, name, is_moderator, token, added_by)
+         VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(viewer.game_id)
+    .bind(name)
+    .bind(body.is_moderator)
+    .bind(body.is_moderator.then(new_token))
+    .bind(viewer.id)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(StatusCode::CREATED)
 }
@@ -99,8 +102,6 @@ pub async fn import(
     viewer: Viewer,
     Json(body): Json<Import>,
 ) -> ApiResult<Json<Imported>> {
-    viewer.require_organiser()?;
-
     let mut tx = state.db.begin().await?;
     require_setup(&mut tx, viewer.game_id).await?;
     let existing: Vec<String> = sqlx::query_scalar("SELECT name FROM players WHERE game_id = ?")
@@ -128,9 +129,10 @@ pub async fn import(
         if taken.len() > MAX_PLAYERS {
             return Err(ApiError::conflict("too_many_players"));
         }
-        sqlx::query("INSERT INTO players (game_id, name) VALUES (?, ?)")
+        sqlx::query("INSERT INTO players (game_id, name, added_by) VALUES (?, ?, ?)")
             .bind(viewer.game_id)
             .bind(name)
+            .bind(viewer.id)
             .execute(&mut *tx)
             .await?;
         added += 1;
@@ -147,11 +149,9 @@ pub async fn update(
     Path(id): Path<i64>,
     Json(body): Json<PlayerChange>,
 ) -> ApiResult<StatusCode> {
-    viewer.require_organiser()?;
-
     let mut tx = state.db.begin().await?;
     require_setup(&mut tx, viewer.game_id).await?;
-    let (was_moderator, is_organiser) = find(&mut tx, viewer.game_id, id).await?;
+    let (was_moderator, is_organiser) = find_managed(&mut tx, &viewer, id).await?;
 
     if let Some(name) = body.name {
         let name = input::player_name(&name)?;
@@ -183,11 +183,9 @@ pub async fn delete(
     viewer: Viewer,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
-    viewer.require_organiser()?;
-
     let mut tx = state.db.begin().await?;
     require_setup(&mut tx, viewer.game_id).await?;
-    let (_, is_organiser) = find(&mut tx, viewer.game_id, id).await?;
+    let (_, is_organiser) = find_managed(&mut tx, &viewer, id).await?;
     if is_organiser {
         return Err(ApiError::conflict("organiser_is_fixed"));
     }
@@ -199,12 +197,23 @@ pub async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Returns whether the player is a moderator and whether they are the organiser.
-async fn find(db: &mut SqliteConnection, game_id: i64, id: i64) -> ApiResult<(bool, bool)> {
-    sqlx::query_as("SELECT is_moderator, is_organiser FROM players WHERE id = ? AND game_id = ?")
-        .bind(id)
-        .bind(game_id)
-        .fetch_optional(db)
-        .await?
-        .ok_or(ApiError::NOT_FOUND)
+/// Finds a player the viewer may change. Returns whether the player is a
+/// moderator and whether they are the organiser.
+async fn find_managed(
+    db: &mut SqliteConnection,
+    viewer: &Viewer,
+    id: i64,
+) -> ApiResult<(bool, bool)> {
+    let (is_moderator, is_organiser, added_by) = sqlx::query_as(
+        "SELECT is_moderator, is_organiser, added_by FROM players WHERE id = ? AND game_id = ?",
+    )
+    .bind(id)
+    .bind(viewer.game_id)
+    .fetch_optional(db)
+    .await?
+    .ok_or(ApiError::NOT_FOUND)?;
+    if !viewer.manages(added_by) {
+        return Err(ApiError::FORBIDDEN);
+    }
+    Ok((is_moderator, is_organiser))
 }

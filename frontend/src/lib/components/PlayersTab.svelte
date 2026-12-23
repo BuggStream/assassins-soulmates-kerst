@@ -20,7 +20,7 @@
 	let error = $state<string | null>(null);
 	let copiedId = $state<number | null>(null);
 
-	const editable = $derived(game.me.isOrganiser && game.status === 'setup');
+	const editable = $derived(game.status === 'setup');
 	const canShare = typeof navigator.share === 'function';
 
 	async function run(action: () => Promise<unknown>) {
@@ -58,6 +58,7 @@
 		await run(() => api.deletePlayer(player.id));
 	}
 
+	const changeable = (player: Player) => editable && player.canManage;
 	const linkOf = (player: Player) => `${location.origin}/spel/${player.token}`;
 
 	async function copy(player: Player) {
@@ -78,12 +79,11 @@
 	{#if game.me.isOrganiser}
 		<p class="notice">{nl.players.saveYourLink}</p>
 		<p class="muted">{nl.players.shareHint}</p>
+	{:else if editable}
+		<p class="muted">{nl.players.yourPlayers}</p>
+		<p class="muted">{nl.players.shareHint} {nl.players.dontOpen}</p>
 	{/if}
-	{#if game.status === 'started'}
-		<p class="muted">{nl.players.locked}</p>
-	{:else if !game.me.isOrganiser}
-		<p class="muted">{nl.players.readOnly}</p>
-	{/if}
+	{#if !editable}<p class="muted">{nl.players.locked}</p>{/if}
 
 	{#if editable}
 		<form class="add" onsubmit={add}>
@@ -126,7 +126,7 @@
 						</span>
 						{#if player.isOrganiser}
 							<span class="muted">{nl.players.organiser}</span>
-						{:else if editable}
+						{:else if changeable(player)}
 							<label class="row">
 								<input
 									type="checkbox"
@@ -140,7 +140,7 @@
 							<span class="muted">{nl.players.moderator}</span>
 						{/if}
 					</div>
-					{#if player.token || editable}
+					{#if player.token || changeable(player)}
 						<div class="row">
 							{#if player.token}
 								<button onclick={() => copy(player)}>
@@ -150,7 +150,7 @@
 									<button onclick={() => share(player)}>{nl.players.shareLink}</button>
 								{/if}
 							{/if}
-							{#if editable}
+							{#if changeable(player)}
 								<button
 									class="quiet"
 									onclick={() => (editing = { id: player.id, name: player.name })}

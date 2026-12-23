@@ -91,7 +91,8 @@ struct MissionRow {
 
 /// Starts a new game with the same players and missions, ready to edit. Whoever
 /// makes the copy becomes its organiser. Copies only what was typed in, so
-/// nothing in it hints at the old draw.
+/// nothing in it hints at the old draw. Who added whom is left out: the new
+/// organiser manages everybody, and nobody else may get the organiser's link.
 pub async fn copy(
     State(state): State<AppState>,
     viewer: Viewer,
