@@ -14,6 +14,9 @@ updates:
     groups:
       cargo:
         patterns: ["*"]
+    ignore:
+      # Listed in Cargo.lock for every platform, but we only build for Linux.
+      - dependency-name: "windows-*"
 
   - package-ecosystem: npm
     directory: /frontend
@@ -24,6 +27,11 @@ updates:
     groups:
       npm:
         patterns: ["*"]
+    ignore:
+      # svelte-check calls its support for TypeScript 7 experimental. Remove
+      # this once it no longer does; its README then says what else to change.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker
     directory: /
