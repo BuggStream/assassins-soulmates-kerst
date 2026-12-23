@@ -68,13 +68,13 @@ jobs:
         with:
           context: .
           load: true
-          tags: tested
+          tags: assassins-soulmates-kerst:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Check that the image works
         run: |
-          docker run -d --name app -e CREATE_PASSWORD=test -p 127.0.0.1:8080:8080 tested
+          docker run -d --name app -e CREATE_PASSWORD=test -p 127.0.0.1:8080:8080 assassins-soulmates-kerst:ci
           trap 'docker logs app' EXIT
           curl -sSf --retry 10 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/ | grep -q '<html'
           curl -sSf --json '{"name":"Test","organiserName":"Anna","password":"test"}' http://127.0.0.1:8080/api/games | grep -q token
