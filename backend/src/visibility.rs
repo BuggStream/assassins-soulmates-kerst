@@ -28,6 +28,7 @@ pub struct GameView {
     name: String,
     me: Me,
     players: Vec<PlayerView>,
+    dashboard_token: String,
     #[serde(flatten)]
     phase: Phase,
 }
@@ -68,7 +69,6 @@ enum Phase {
         living: Vec<LivingView>,
         out: Vec<OutView>,
         spare_count: usize,
-        dashboard_token: String,
     },
 }
 
@@ -117,8 +117,8 @@ struct MissionRow {
 }
 
 pub async fn game_view(db: &mut SqliteConnection, viewer: Viewer) -> ApiResult<GameView> {
-    let (name, status): (String, String) =
-        sqlx::query_as("SELECT name, status FROM games WHERE id = ?")
+    let (name, status, dashboard_token): (String, String, String) =
+        sqlx::query_as("SELECT name, status, dashboard_token FROM games WHERE id = ?")
             .bind(viewer.game_id)
             .fetch_one(&mut *db)
             .await?;
@@ -148,6 +148,7 @@ pub async fn game_view(db: &mut SqliteConnection, viewer: Viewer) -> ApiResult<G
             is_organiser: viewer.is_organiser,
         },
         players,
+        dashboard_token,
         phase,
     })
 }
@@ -230,11 +231,6 @@ async fn started_phase(
             .bind(viewer.game_id)
             .fetch_one(&mut *db)
             .await?;
-    let dashboard_token: String =
-        sqlx::query_scalar("SELECT dashboard_token FROM games WHERE id = ?")
-            .bind(viewer.game_id)
-            .fetch_one(&mut *db)
-            .await?;
     let progress = Progress::load(db, viewer.game_id).await?;
     let names: HashMap<i64, &str> = players.iter().map(|p| (p.id, p.name.as_str())).collect();
     let name = |id: i64| names.get(&id).copied().unwrap_or_default().to_owned();
@@ -271,7 +267,6 @@ async fn started_phase(
             })
             .collect(),
         spare_count: spare_count as usize,
-        dashboard_token,
     })
 }
 
@@ -279,6 +274,7 @@ async fn started_phase(
 pub struct DashboardView {
     name: String,
     started: bool,
+    /// Before the start this is everybody who signed up.
     living: Vec<String>,
     out: Vec<DashboardOut>,
     leaderboard: Vec<DashboardScore>,
@@ -312,16 +308,17 @@ pub async fn dashboard_view(db: &mut SqliteConnection, game_id: i64) -> ApiResul
         leaderboard: vec![],
         winner: None,
     };
-    if !started {
-        return Ok(view);
-    }
-
     let mut players: Vec<(i64, String)> =
         sqlx::query_as("SELECT id, name FROM players WHERE game_id = ?")
             .bind(game_id)
             .fetch_all(&mut *db)
             .await?;
     players.sort_by_cached_key(|(_, name)| name.to_lowercase());
+    if !started {
+        view.living = players.into_iter().map(|(_, name)| name).collect();
+        return Ok(view);
+    }
+
     let progress = Progress::load(db, game_id).await?;
     let names: HashMap<i64, &str> = players.iter().map(|(id, n)| (*id, n.as_str())).collect();
     let mut kills: HashMap<i64, usize> = HashMap::new();

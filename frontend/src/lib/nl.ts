@@ -81,6 +81,9 @@ export const nl = {
 		importResult: (added: number, skipped: string[]) =>
 			`${count(added, 'speler', 'spelers')} toegevoegd.` +
 			(skipped.length > 0 ? ` Overgeslagen, want dubbel: ${list(skipped)}.` : ''),
+		dashboardTitle: 'Laat iedereen zien wie er meedoet',
+		dashboardHint:
+			'Op het scorebord staan nu alle spelers en de spelregels. Zet het op een tv of deel de link met de groep, dan ziet iedereen of de lijst klopt. Er staan geen geheimen op. Na de start toont dezelfde link de stand.',
 		moderator: 'Moderator',
 		organiser: 'Organisator',
 		you: 'jij',
@@ -180,8 +183,7 @@ export const nl = {
 
 		dashboardTitle: 'Scorebord',
 		dashboardHint:
-			'Zet het scorebord op een tv of tablet. Er staan geen geheimen op, dus deze link mag iedereen hebben.',
-		dashboardOpen: 'Scorebord openen'
+			'Zet het scorebord op een tv of tablet. Er staan geen geheimen op, dus deze link mag iedereen hebben.'
 	},
 
 	cards: {
@@ -217,7 +219,13 @@ export const nl = {
 
 	dashboard: {
 		title: 'Scorebord',
-		waiting: 'Het spel begint binnenkort. Vertrouw niemand.',
+		open: 'Scorebord openen',
+		// Not just "Link kopiëren", which copies a secret link elsewhere on the same screen.
+		copyLink: 'Link van scorebord kopiëren',
+		signedUp: (n: number) => `Wie doet er mee? (${n})`,
+		checkNames:
+			'Sta jij erbij? Mis je iemand, of hoort iemand hier niet? Zeg het tegen een moderator.',
+		waiting: 'Het spel begint binnenkort.',
 		leaderboard: 'Topagenten',
 		noKills: 'Nog niemand is uitgeschakeld. Verdacht rustig…',
 		kills: (n: number) => count(n, 'uitschakeling', 'uitschakelingen'),

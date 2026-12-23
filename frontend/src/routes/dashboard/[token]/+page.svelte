@@ -126,8 +126,16 @@
 				{@render rules()}
 			</div>
 		{:else}
-			<p class="waiting">{nl.dashboard.waiting}</p>
-			{@render rules()}
+			<div class="columns signup">
+				<section class="panel">
+					<h2>{nl.dashboard.signedUp(board.living.length)}</h2>
+					<p>{nl.dashboard.checkNames} {nl.dashboard.waiting}</p>
+					<ol>
+						{#each board.living as name (name)}<li><span class="name">{name}</span></li>{/each}
+					</ol>
+				</section>
+				{@render rules()}
+			</div>
 		{/if}
 		{#if failure && loadedAt}
 			<p class="stale" role="status">
@@ -191,6 +199,17 @@
 		grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
 		align-items: start;
 		gap: 2em;
+	}
+
+	.columns.signup {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	/* Names run down each column, so an alphabetical list is easy to search. */
+	.signup .panel ol {
+		margin-top: 0.8em;
+		columns: 9em;
+		column-gap: 1.5em;
 	}
 
 	.side {
@@ -351,6 +370,10 @@
 		.columns {
 			grid-template-columns: minmax(0, 4fr) minmax(0, 6fr) minmax(0, 4fr);
 			gap: 1.5em;
+		}
+
+		.columns.signup {
+			grid-template-columns: minmax(0, 10fr) minmax(0, 4fr);
 		}
 
 		.columns .rules {

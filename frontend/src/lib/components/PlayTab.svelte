@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { attempt, type GameApi } from '#lib/api.ts';
-	import { copyText } from '#lib/copy.ts';
 	import { ask } from '#lib/dialog.svelte.ts';
 	import { nl } from '#lib/nl.ts';
 	import type { StartedGame } from '#lib/types.ts';
+	import DashboardLink from './DashboardLink.svelte';
 
 	interface Props {
 		game: StartedGame;
@@ -24,10 +24,8 @@
 	let code = $state('');
 	let swapError = $state<string | null>(null);
 	let swapped = $state<{ oldCode: string; newCode: string } | null>(null);
-	let copied = $state(false);
 
 	const winner = $derived(game.living.length === 1 ? game.living[0].name : null);
-	const dashboard = $derived(`${location.origin}/dashboard/${game.dashboardToken}`);
 
 	async function run(action: () => Promise<unknown>) {
 		busy = true;
@@ -83,11 +81,6 @@
 			swapped = await api.swap(code);
 			code = '';
 		});
-	}
-
-	async function copyDashboard() {
-		copied = await copyText(dashboard);
-		setTimeout(() => (copied = false), 2000);
 	}
 </script>
 
@@ -183,10 +176,7 @@
 <section class="paper">
 	<h2>{nl.play.dashboardTitle}</h2>
 	<p>{nl.play.dashboardHint}</p>
-	<div class="row">
-		<a class="button" href={dashboard} target="_blank">{nl.play.dashboardOpen}</a>
-		<button onclick={copyDashboard}>{copied ? nl.copied : nl.copyLink}</button>
-	</div>
+	<DashboardLink token={game.dashboardToken} />
 </section>
 
 <style>
