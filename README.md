@@ -1,6 +1,6 @@
 # Assassins & Soulmates: Kerst editie
 
-A small web app to set up a Christmas game of "assassins" for a big group. Everyone secretly gets a target and a mission: something the target must be made to do without noticing. If it works, the target is out and hands over their card, which holds your next mission and target. The last one standing wins. If time runs out first, the player with the most kills wins.
+A small web app to set up a Christmas game of "assassins" for a big group. Everyone secretly gets a target and a mission: something the target must be made to do without noticing. If it works, the target is out and hands over their card, which holds your next mission and target. The last one standing wins. If time runs out first, the remaining player with the most kills wins.
 
 The app handles the setup (players, missions, the random draw and printable cards) and keeps score during the game. The game itself is played with the paper cards. The interface and the cards are in Dutch.
 
@@ -12,7 +12,7 @@ The app handles the setup (players, missions, the random draw and printable card
 - Starting requires at least 3 players, a personal mission about every moderator, and enough general missions for everyone else without a personal one. Nobody can write about themselves, so **you need at least 2 moderators**.
 - Every mission, spares included, gets a 4-character code. The codes leave out `0 O 1 I L`.
 - After the start, moderators see only which code each player holds, sorted by name.
-- Moderators report eliminations. The app follows the cards as they change hands, and shows the score on a dashboard anyone may see.
+- Moderators report eliminations. The app follows the cards as they change hands, and shows the score on a dashboard anyone may see. Once the game is over, the dashboard replays it with every mission.
 
 ## Running with Docker
 
@@ -145,13 +145,17 @@ Preferably have someone who isn't playing do steps 6 and 7, since the PDF contai
 
 **Reporting an elimination:** a moderator picks who is out and who did it. The app refuses a combination that doesn't match the draw. A kill may be reported late, also when the killer has been caught since: they are listed separately under "Door wie?". If someone stops playing, choose "Niemand" instead: nobody scores, and the card list shows which player now needs their card. Only the latest report can be undone.
 
-**Dashboard:** open the link under "Scorebord" on a TV or tablet. It updates itself and shows the leaderboard, who is still in, who is out and a short summary of the rules. Before the start, the same link shows who signed up. It contains no secrets and gives no access to anything else.
+**Dashboard:** open the link under "Scorebord" on a TV or tablet. It updates itself and shows the leaderboard, who is still in, who is out and a short summary of the rules. Before the start, the same link shows who signed up. It gives no access to anything else, and shows no missions or targets until the game is over.
+
+**When there is a winner**, the dashboard replays the whole game: the circle of targets, every elimination with its mission, the missions that were swapped or never happened, and a few awards. This starts by itself and keeps repeating, so you can leave it on the TV. From then on, everybody with the link can read those missions.
+
+**Time is up:** any moderator can end the game under "Spel" once somebody who is still in has scored. Of the players who are still in, whoever has the most eliminations wins, and a tie gives several winners. Reporting, undoing and swapping are then locked. Choose "Toch verder spelen" to continue, for example to add a late report.
 
 **Swapping a mission:** enter the code of the current card. The app answers with the code of the spare to hand over. If the new card has no name on the back, the player copies it from the old card.
 
 **Someone drops out before the evening:** the organiser can undo the draw. This discards all codes and reported eliminations, so cards already printed become invalid.
 
-**Playing again:** any moderator can copy a started or finished game under a new name, and becomes the organiser of the copy. The previous organiser stays a moderator. Players and missions come along and can be edited again. The copy has new links for everyone, which its organiser shares.
+**Playing again:** any moderator can copy a started or finished game under a new name, and becomes the organiser of the copy. The previous organiser stays a moderator. Players and missions come along and can be edited again. As soon as the first game is over, its dashboard shows those missions to everybody with the link, also while the copy is still being played. Replace them where that matters. The copy has new links for everyone, which its organiser shares.
 
 **Several games at once:** the home page lists the games and dashboards you opened before, newest first. Click the title at the top of any page to get there, also on the dashboard. On a shared TV, anyone can then open the links in that browser's list. The list is stored only in your browser, which may clear it, so keep your links somewhere else too.
 
@@ -161,13 +165,13 @@ Preferably have someone who isn't playing do steps 6 and 7, since the PDF contai
 |---|---|---|
 | Missions about others, and general ones, before the start | Yes | Yes |
 | Missions about themselves | Only the number | Only the number |
-| Start, download the PDF, swap, report eliminations | Yes | Yes |
+| Start, download the PDF, swap, report eliminations, end the game | Yes | Yes |
 | Name and code list after the start | Yes | Yes |
 | Copy the game after the start | Yes | Yes |
 | Add, rename and remove players before the start | Yes, except moderators | Yes |
 | Choose moderators, see all links, rename the game, undo the draw | No | Yes |
 
-Players who are not moderators only see the dashboard. Whoever has the admin password sees everything in every game, and can open it as its organiser.
+Players who are not moderators only see the dashboard. When the game is over, it shows everybody all missions that were on a player's card, also to moderators. Whoever has the admin password sees everything in every game, and can open it as its organiser.
 
 ## Known limits
 
@@ -176,6 +180,7 @@ Players who are not moderators only see the dashboard. Whoever has the admin pas
 - A moderator who is the target of a swapped mission may get a general mission they recognise if there is no personal spare left.
 - The check on eliminations can confirm a guess about who hunts whom. So can reporting that someone stopped and undoing it, which briefly shows who inherits their card. Moderators are trusted not to use it that way.
 - After 10 wrong passwords within a minute, a visitor has to wait a minute before creating a new game. Existing games keep working. The admin password has the same limit of its own. After 1000 wrong ones within a minute from all visitors together, everybody has to wait.
+- The replay follows the draw. A kill that was reported after its killer was out appears right before that killer's own elimination.
 - There can be 100 games at a time. Delete old ones in the admin panel.
 - Cards are made for one game at a time. A second PDF waits for the first, which takes seconds at most.
 
@@ -202,7 +207,7 @@ cd backend && cargo test && cargo clippy --all-targets
 ```
 
 ```bash
-cd frontend && npm run check
+cd frontend && npm run check && npm test
 ```
 
 GitHub Actions runs these for every pull request, and builds the image. See `.github/workflows/ci.yml`.

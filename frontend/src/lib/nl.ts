@@ -1,7 +1,8 @@
 /** All Dutch text in the app. The text on the cards is in backend/templates/cards.typ. */
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const list = (names: string[]) => new Intl.ListFormat('nl', { type: 'conjunction' }).format(names);
+export const list = (names: string[]) =>
+	new Intl.ListFormat('nl', { type: 'conjunction' }).format(names);
 
 export const nl = {
 	brand: 'Assassins & Soulmates: Kerst editie',
@@ -168,6 +169,19 @@ export const nl = {
 		by: (name: string) => `door ${name}`,
 		stopped: 'gestopt',
 		undoConfirm: (name: string) => `${name} doet dan weer mee. Doorgaan?`,
+		lastOne:
+			'Daarmee is het spel afgelopen. Het scorebord laat dan meteen alle missies zien, aan iedereen die de link heeft.',
+
+		endTitle: 'Is de tijd om?',
+		endHint:
+			'Beëindig het spel als er nog meer spelers over zijn. Wie van hen de meeste doelwitten heeft uitgeschakeld, wint. Meld dus eerst alle uitschakelingen.',
+		endNobody: 'Dit kan pas als iemand die nog meedoet een doelwit heeft uitgeschakeld.',
+		endSubmit: 'Spel beëindigen',
+		endConfirm:
+			'Het spel beëindigen? Het scorebord laat dan meteen alle missies zien, aan iedereen die de link heeft.',
+		ended:
+			'De tijd is om. Er kan niets meer worden gemeld of omgeruild, en het scorebord laat zien hoe het spel is verlopen.',
+		resume: 'Toch verder spelen',
 
 		swapTitle: 'Missie omruilen',
 		swapHint:
@@ -183,7 +197,7 @@ export const nl = {
 
 		dashboardTitle: 'Scorebord',
 		dashboardHint:
-			'Zet het scorebord op een tv of tablet. Er staan geen geheimen op, dus deze link mag iedereen hebben.'
+			'Zet het scorebord op een tv of tablet. Tijdens het spel staan er geen geheimen op, dus deze link mag iedereen hebben. Na afloop laat het zien hoe het spel is verlopen, met alle missies.'
 	},
 
 	cards: {
@@ -205,7 +219,7 @@ export const nl = {
 	manage: {
 		copyTitle: 'Nieuw spel op basis van dit spel',
 		copyHint:
-			'Maak een kopie met dezelfde spelers, moderators en missies. In de kopie kun je alles weer aanpassen en opnieuw loten. Dit spel blijft gewoon bestaan.',
+			'Maak een kopie met dezelfde spelers, moderators en missies. In de kopie kun je alles weer aanpassen en opnieuw loten. Dit spel blijft gewoon bestaan. Let op: zodra dit spel is afgelopen, staan de missies ervan op het scorebord. Iedereen met die link kan ze dan lezen, ook als de kopie nog bezig is.',
 		copyOrganiser: 'Jij wordt de organisator van de kopie.',
 		copyLinks: 'De kopie heeft nieuwe links, ook voor jou. Bewaar die van jou meteen.',
 		copyName: 'Naam van het nieuwe spel',
@@ -241,11 +255,52 @@ export const nl = {
 			'Meld elke uitschakeling bij een moderator.',
 			'Is je missie echt onhaalbaar? Vraag een moderator om een andere.',
 			'Wie als laatste overblijft, wint.',
-			'Is de tijd om? Dan wint wie de meeste doelwitten heeft uitgeschakeld.'
+			'Is de tijd om? Dan wint van de overgebleven spelers wie de meeste doelwitten heeft uitgeschakeld.'
 		],
-		winner: (name: string) => `${name} wint!`,
+		winner: (names: string[]) => `${list(names)} ${names.length === 1 ? 'wint' : 'winnen'}!`,
 		stale: (time: string) => `Geen verbinding. Stand van ${time}.`,
 		badLink: 'Dit scorebord bestaat niet. Vraag een moderator om de juiste link.'
+	},
+
+	replay: {
+		title: 'Zo verliep het spel',
+		start: (n: number) => `Zo begon het: ${count(n, 'speler', 'spelers')}`,
+		arrows: 'Elke pijl wijst naar een doelwit.',
+		step: (n: number, total: number) => `Stap ${n} van ${total}`,
+		hunts: 'jaagde op',
+		target: 'Doelwit:',
+		out: 'Uitgeschakeld',
+		stop: (name: string) => `${name} stopte ermee`,
+		stopped: 'Gestopt',
+		swapped: 'Deze missie was te lastig en is omgeruild:',
+		unused: 'Deze missie is nooit gelukt:',
+		stillOpen: 'Aan deze missie ontbrak nog de tijd:',
+		survived: (name: string) => `Niemand kreeg ${name} te pakken`,
+		timeUp: (players: number) =>
+			`De tijd is om. Van de ${players} overgebleven spelers de meeste uitschakelingen:`,
+		awardsTitle: 'Eervolle vermeldingen',
+		awards: {
+			first: { title: 'Eerste slachtoffer', why: () => 'lag er als eerste uit' },
+			streak: { title: 'Op dreef', why: (n: number) => `${n} uitschakelingen op rij` },
+			chain: {
+				title: 'Kettingreactie',
+				why: () => 'elke jager was zelf het volgende slachtoffer'
+			},
+			bigFish: {
+				title: 'Grote vis',
+				why: (n: number) => `ving een agent met ${count(n, 'uitschakeling', 'uitschakelingen')}`
+			},
+			elusive: { title: 'Ongrijpbaar', why: (n: number) => `overleefde ${n} jagers` },
+			quiet: { title: 'Stille overlever', why: () => 'hield het lang vol zonder uitschakeling' },
+			hardTarget: {
+				title: 'Lastig doelwit',
+				why: (n: number) => `missie ${n === 1 ? 'één keer' : `${n} keer`} omgeruild`
+			}
+		},
+		back: 'Vorige stap',
+		pause: 'Pauzeren',
+		resume: 'Verder afspelen',
+		next: 'Volgende stap'
 	},
 
 	admin: {
@@ -314,6 +369,8 @@ export const nl = {
 		unknown_player: 'Deze speler zit niet in dit spel.',
 		already_out: 'Deze speler is al uit het spel.',
 		game_finished: 'Het spel is afgelopen: er is nog maar één speler over.',
+		game_ended: 'Het spel is beëindigd. Kies bij Spel eerst "Toch verder spelen".',
+		nobody_scored: 'Dit kan pas als iemand die nog meedoet een doelwit heeft uitgeschakeld.',
 		wrong_killer:
 			'Dit klopt niet met de loting: deze speler had het slachtoffer niet als doelwit. Controleer beide namen. Is er nog een eerdere uitschakeling niet gemeld? Meld die dan eerst.',
 		not_latest: 'Je kunt alleen de laatste uitschakeling ongedaan maken.',

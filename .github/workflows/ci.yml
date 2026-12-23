@@ -59,6 +59,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx prettier --check .
       - run: npm run check
+      - run: npm test
 
   # Known vulnerabilities in the Rust libraries. Only weekly, and nothing waits
   # for it: a new one must not block a change or a fresh image.

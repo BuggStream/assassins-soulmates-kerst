@@ -166,7 +166,7 @@ pub async fn reopen(
         "DELETE FROM eliminations WHERE game_id = ?",
         "DELETE FROM assignments WHERE game_id = ?",
         "UPDATE missions SET code = NULL, state = 'spare' WHERE game_id = ?",
-        "UPDATE games SET status = 'setup' WHERE id = ?",
+        "UPDATE games SET status = 'setup', ended = 0 WHERE id = ?",
     ] {
         sqlx::query(statement)
             .bind(viewer.game_id)
@@ -175,6 +175,39 @@ pub async fn reopen(
     }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Ends the game because time is up. Whoever is still in and has the most kills
+/// wins, so one of them must have scored.
+pub async fn end(State(state): State<AppState>, viewer: Viewer) -> ApiResult<StatusCode> {
+    let mut tx = state.db.begin().await?;
+    require_started(&mut tx, viewer.game_id).await?;
+    let progress = Progress::load(&mut tx, viewer.game_id).await?;
+    progress.require_unfinished()?;
+    if progress.leaders().is_empty() {
+        return Err(ApiError::conflict("nobody_scored"));
+    }
+    set_ended(&mut tx, viewer.game_id, true).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Continues a game that was ended, for example to report a late kill.
+pub async fn resume(State(state): State<AppState>, viewer: Viewer) -> ApiResult<StatusCode> {
+    let mut tx = state.db.begin().await?;
+    require_started(&mut tx, viewer.game_id).await?;
+    set_ended(&mut tx, viewer.game_id, false).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn set_ended(db: &mut SqliteConnection, game_id: i64, ended: bool) -> ApiResult<()> {
+    sqlx::query("UPDATE games SET ended = ? WHERE id = ?")
+        .bind(ended)
+        .bind(game_id)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -220,6 +253,7 @@ pub async fn swap(
             .fetch_one(&mut *tx)
             .await?;
     let progress = Progress::load(&mut tx, viewer.game_id).await?;
+    progress.require_unfinished()?;
     if progress.is_out(target_id) {
         return Err(ApiError::conflict("card_finished"));
     }

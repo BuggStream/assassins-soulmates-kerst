@@ -8,7 +8,8 @@
 //! mission a moderator changes is looked up with [`find_visible_mission`].
 //!
 //! The dashboard hangs on a public screen. [`dashboard_view`] gives it names
-//! and kills only. The admin panel shows everything, see `routes/admin.rs`.
+//! and kills only, until the game is over. Then it also gets the whole story,
+//! see [`Recap`]. The admin panel shows everything, see `routes/admin.rs`.
 
 use std::collections::HashMap;
 
@@ -69,6 +70,10 @@ enum Phase {
         living: Vec<LivingView>,
         out: Vec<OutView>,
         spare_count: usize,
+        /// Time was up before one player was left.
+        ended: bool,
+        /// Empty as long as the game goes on.
+        winners: Vec<String>,
     },
 }
 
@@ -267,7 +272,16 @@ async fn started_phase(
             })
             .collect(),
         spare_count: spare_count as usize,
+        ended: progress.ended,
+        winners: winners(&progress, players.iter().map(|p| (p.id, p.name.as_str()))),
     })
+}
+
+fn winners<'a>(progress: &Progress, players: impl Iterator<Item = (i64, &'a str)>) -> Vec<String> {
+    players
+        .filter(|(id, _)| progress.is_winner(*id))
+        .map(|(_, name)| name.to_owned())
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -278,7 +292,10 @@ pub struct DashboardView {
     living: Vec<String>,
     out: Vec<DashboardOut>,
     leaderboard: Vec<DashboardScore>,
-    winner: Option<String>,
+    /// Empty as long as the game goes on.
+    winners: Vec<String>,
+    /// Holds every mission that was played, so only for a finished game.
+    recap: Option<Recap>,
 }
 
 #[derive(Serialize)]
@@ -294,6 +311,75 @@ struct DashboardScore {
     out: bool,
 }
 
+/// The whole game, to replay it. Players are given by their place in the circle.
+#[derive(Serialize)]
+struct Recap {
+    /// Each player hunts the next one, and the last hunts the first.
+    circle: Vec<RecapPlayer>,
+    steps: Vec<RecapStep>,
+}
+
+#[derive(Serialize)]
+struct RecapPlayer {
+    name: String,
+    /// What others had to make this player do. All but the last were swapped.
+    missions: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct RecapStep {
+    victim: usize,
+    /// `None` when the player stopped without being killed.
+    killer: Option<usize>,
+}
+
+async fn recap(
+    db: &mut SqliteConnection,
+    game_id: i64,
+    progress: &Progress,
+    names: &HashMap<i64, &str>,
+) -> ApiResult<Recap> {
+    let cards: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT target_id, text FROM (
+            SELECT a.target_id, m.text, 0 AS swap FROM assignments a
+            JOIN missions m ON m.id = a.initial_mission_id
+            WHERE a.game_id = ?1
+            UNION ALL
+            SELECT a.target_id, m.text, s.id AS swap FROM swaps s
+            JOIN assignments a ON a.id = s.assignment_id
+            JOIN missions m ON m.id = s.new_mission_id
+            WHERE a.game_id = ?1
+         ) ORDER BY swap",
+    )
+    .bind(game_id)
+    .fetch_all(db)
+    .await?;
+    let mut missions: HashMap<i64, Vec<String>> = HashMap::new();
+    for (target_id, text) in cards {
+        missions.entry(target_id).or_default().push(text);
+    }
+
+    let order = progress.hunting_order();
+    let places: HashMap<i64, usize> = order.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+    Ok(Recap {
+        circle: order
+            .iter()
+            .map(|id| RecapPlayer {
+                name: names.get(id).copied().unwrap_or_default().to_owned(),
+                missions: missions.remove(id).unwrap_or_default(),
+            })
+            .collect(),
+        steps: progress
+            .replay()
+            .into_iter()
+            .map(|(victim, killer)| RecapStep {
+                victim: places[&victim],
+                killer: killer.map(|id| places[&id]),
+            })
+            .collect(),
+    })
+}
+
 pub async fn dashboard_view(db: &mut SqliteConnection, game_id: i64) -> ApiResult<DashboardView> {
     let (name, started): (String, bool) =
         sqlx::query_as("SELECT name, status = 'started' FROM games WHERE id = ?")
@@ -306,7 +392,8 @@ pub async fn dashboard_view(db: &mut SqliteConnection, game_id: i64) -> ApiResul
         living: vec![],
         out: vec![],
         leaderboard: vec![],
-        winner: None,
+        winners: vec![],
+        recap: None,
     };
     let mut players: Vec<(i64, String)> =
         sqlx::query_as("SELECT id, name FROM players WHERE game_id = ?")
@@ -319,12 +406,9 @@ pub async fn dashboard_view(db: &mut SqliteConnection, game_id: i64) -> ApiResul
         return Ok(view);
     }
 
-    let progress = Progress::load(db, game_id).await?;
+    let progress = Progress::load(&mut *db, game_id).await?;
     let names: HashMap<i64, &str> = players.iter().map(|(id, n)| (*id, n.as_str())).collect();
-    let mut kills: HashMap<i64, usize> = HashMap::new();
-    for killer in progress.eliminations.iter().filter_map(|e| e.killer_id) {
-        *kills.entry(killer).or_default() += 1;
-    }
+    let kills = progress.kills();
 
     view.living = players
         .iter()
@@ -357,8 +441,9 @@ pub async fn dashboard_view(db: &mut SqliteConnection, game_id: i64) -> ApiResul
     // Stable, so players with equal kills stay sorted by name.
     view.leaderboard
         .sort_by_key(|score| std::cmp::Reverse(score.kills));
+    view.winners = winners(&progress, players.iter().map(|(id, n)| (*id, n.as_str())));
     if progress.is_finished() {
-        view.winner = view.living.first().cloned();
+        view.recap = Some(recap(db, game_id, &progress, &names).await?);
     }
     Ok(view)
 }

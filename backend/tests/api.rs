@@ -930,7 +930,7 @@ async fn the_dashboard_shows_names_and_kills_and_nothing_else() {
         json!({
             "name": "Kerst 2026", "started": false,
             "living": ["Anna", "anton", "Bram", "Cees", "Daan"],
-            "out": [], "leaderboard": [], "winner": null
+            "out": [], "leaderboard": [], "winners": [], "recap": null
         })
     );
     let anton = format!("/players/{}", game.id("anton").await);
@@ -945,7 +945,16 @@ async fn the_dashboard_shows_names_and_kills_and_nothing_else() {
     expected_living.sort();
     assert_eq!(game.dashboard().await["living"], json!(expected_living));
     game.eliminate(b, None).await.ok();
-    assert_eq!(game.dashboard().await["winner"], Value::Null);
+    let running = game.dashboard().await;
+    assert_eq!(running["winners"], json!([]));
+    assert_eq!(running["recap"], Value::Null);
+    let mut missions = vec![];
+    for name in [a, b, c, d] {
+        missions.push(game.text_of(&game.code_against(name).await).await);
+    }
+    for mission in &missions {
+        assert!(!running.to_string().contains(mission));
+    }
     game.eliminate(c, Some(a)).await.ok();
 
     // Compared as a whole, so any extra field would fail here.
@@ -963,9 +972,182 @@ async fn the_dashboard_shows_names_and_kills_and_nothing_else() {
                 { "name": d, "killed": true },
             ],
             "leaderboard": tied.map(|(name, out)| json!({ "name": name, "kills": 1, "out": out })),
-            "winner": a,
+            "winners": [a],
+            "recap": {
+                "circle": [
+                    { "name": a, "missions": [missions[0]] },
+                    { "name": b, "missions": [missions[1]] },
+                    { "name": c, "missions": [missions[2]] },
+                    { "name": d, "missions": [missions[3]] },
+                ],
+                "steps": [
+                    { "victim": 3, "killer": 2 },
+                    { "victim": 1, "killer": null },
+                    { "victim": 2, "killer": 0 },
+                ],
+            },
         })
     );
+
+    // A wrong last report can still be undone, and hides everything again.
+    game.undo(c).await.ok();
+    assert_eq!(game.dashboard().await, running);
+}
+
+#[tokio::test]
+async fn the_recap_replays_late_reports_and_remembers_swapped_missions() {
+    let game = Game::new().await;
+    game.fill().await;
+    for text in ["RESERVE-1", "RESERVE-2"] {
+        game.app.add_mission(&game.anna, text, None).await;
+    }
+    game.start().await;
+    let order = circle(&game).await;
+    let [a, b, c, d] = [&order[0], &order[1], &order[2], &order[3]].map(String::as_str);
+
+    // The card about d is swapped twice.
+    let mut expected = vec![];
+    for _ in 0..2 {
+        let code = game.code_against(d).await;
+        expected.push(game.text_of(&code).await);
+        game.app
+            .post("/game/swap", &game.anna, json!({ "code": code }))
+            .await
+            .ok();
+    }
+    expected.push(game.text_of(&game.code_against(d).await).await);
+
+    // b killed c before a killed b, but that is reported the other way around.
+    game.eliminate(b, Some(a)).await.ok();
+    game.eliminate(c, Some(b)).await.ok();
+    game.eliminate(d, Some(a)).await.ok();
+    let recap = game.dashboard().await["recap"].clone();
+    assert_eq!(
+        recap["steps"],
+        json!([
+            { "victim": 2, "killer": 1 },
+            { "victim": 1, "killer": 0 },
+            { "victim": 3, "killer": 0 },
+        ])
+    );
+    assert_eq!(names(&recap["circle"]), [a, b, c, d]);
+    assert_eq!(recap["circle"][3]["missions"], json!(expected));
+    assert_eq!(recap["circle"][0]["missions"].as_array().unwrap().len(), 1);
+
+    // The card about the winner stays as it was: the replay shows it.
+    let code = game.code_against(a).await;
+    game.app
+        .post("/game/swap", &game.anna, json!({ "code": code }))
+        .await
+        .fails(StatusCode::CONFLICT, "game_finished");
+}
+
+#[tokio::test]
+async fn when_time_is_up_the_most_kills_win() {
+    let game = Game::new().await;
+    let conflict = StatusCode::CONFLICT;
+    let end = async || game.app.post("/game/end", &game.bram, Value::Null).await;
+    end().await.fails(conflict, "not_started");
+    game.fill().await;
+    game.start().await;
+    let order = circle(&game).await;
+    let [a, b, c, d] = [&order[0], &order[1], &order[2], &order[3]].map(String::as_str);
+
+    end().await.fails(conflict, "nobody_scored");
+    game.eliminate(b, None).await.ok();
+    end().await.fails(conflict, "nobody_scored");
+    game.eliminate(d, Some(c)).await.ok();
+    let running = game.dashboard().await;
+    let view = game.app.view(&game.anna).await;
+    assert_eq!(view["ended"], false);
+    assert_eq!(view["winners"], json!([]));
+
+    end().await.ok();
+    let board = game.dashboard().await;
+    assert_eq!(board["winners"], json!([c]));
+    assert_eq!(board["living"].as_array().unwrap().len(), 2);
+    assert_eq!(board["recap"]["steps"].as_array().unwrap().len(), 2);
+    let view = game.app.view(&game.anna).await;
+    assert_eq!(view["ended"], true);
+    assert_eq!(view["winners"], json!([c]));
+
+    // Nothing changes any more, until a moderator continues the game.
+    let code = game.code_against(a).await;
+    let swap = json!({ "code": code });
+    for reply in [
+        end().await,
+        game.eliminate(c, Some(a)).await,
+        game.undo(d).await,
+        game.app.post("/game/swap", &game.anna, swap).await,
+    ] {
+        reply.fails(conflict, "game_ended");
+    }
+    assert_eq!(game.dashboard().await, board);
+    game.app.delete("/game/end", &game.anna).await.ok();
+    assert_eq!(game.dashboard().await, running);
+
+    // With one player left there is a winner already.
+    game.eliminate(c, Some(a)).await.ok();
+    end().await.fails(conflict, "game_finished");
+    assert_eq!(game.dashboard().await["winners"], json!([a]));
+}
+
+#[tokio::test]
+async fn only_players_who_are_still_in_can_win_when_time_is_up() {
+    let game = Game::new().await;
+    game.fill().await;
+    game.app
+        .post("/players", &game.anna, json!({ "name": "Eva" }))
+        .await
+        .ok();
+    game.app.add_mission(&game.anna, "ALGEMEEN-3", None).await;
+    game.start().await;
+    let order = circle(&game).await;
+    let [a, b, c, d, e] =
+        [&order[0], &order[1], &order[2], &order[3], &order[4]].map(String::as_str);
+    let end = async || game.app.post("/game/end", &game.anna, Value::Null).await;
+    let resume = async || game.app.delete("/game/end", &game.anna).await.ok();
+
+    // The only one who scored has stopped.
+    game.eliminate(c, Some(b)).await.ok();
+    game.eliminate(b, None).await.ok();
+    end().await.fails(StatusCode::CONFLICT, "nobody_scored");
+    game.undo(b).await.ok();
+
+    // An equal score gives several winners.
+    game.eliminate(e, Some(d)).await.ok();
+    end().await.ok();
+    let mut expected = [b, d];
+    expected.sort();
+    assert_eq!(game.dashboard().await["winners"], json!(expected));
+    resume().await;
+    game.undo(e).await.ok();
+
+    // The highest score doesn't win when that player is out.
+    game.eliminate(d, Some(b)).await.ok();
+    game.eliminate(b, Some(a)).await.ok();
+    end().await.ok();
+    let board = game.dashboard().await;
+    assert_eq!(board["leaderboard"][0]["name"], json!(b));
+    assert_eq!(board["winners"], json!([a]));
+
+    let admin = game.app.admin().await;
+    let status = async || {
+        let list = game.app.get("/admin/games", &admin).await.ok().json();
+        list[0]["status"].clone()
+    };
+    assert_eq!(status().await, "finished");
+
+    // Undoing the draw starts afresh, and a new draw isn't over right away.
+    let confirm = json!({ "confirmName": "Kerst 2026" });
+    game.app
+        .post("/game/reopen", &game.anna, confirm)
+        .await
+        .ok();
+    assert_eq!(game.dashboard().await["recap"], Value::Null);
+    game.start().await;
+    assert_eq!(status().await, "started");
+    assert_eq!(game.dashboard().await["recap"], Value::Null);
 }
 
 #[tokio::test]
@@ -1012,6 +1194,8 @@ async fn dashboard_and_moderator_links_are_not_interchangeable() {
         game.app.post("/game/swap", &token, swap).await,
         game.app.post("/game/eliminations", &token, kill).await,
         game.app.delete("/game/eliminations/1", &token).await,
+        game.app.post("/game/end", &token, Value::Null).await,
+        game.app.delete("/game/end", &token).await,
         game.app
             .post("/game/copy", &token, json!({ "name": "x" }))
             .await,

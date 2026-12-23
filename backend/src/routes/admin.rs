@@ -63,11 +63,11 @@ pub async fn list(State(state): State<AppState>, _: Admin) -> ApiResult<Json<Vec
     let games = sqlx::query_as(
         "SELECT *, CASE
                 WHEN NOT is_started THEN 'setup'
-                WHEN players - out <= 1 THEN 'finished'
+                WHEN ended OR players - out <= 1 THEN 'finished'
                 ELSE 'started'
             END AS status
          FROM (
-            SELECT id, dashboard_token AS key, name, status = 'started' AS is_started,
+            SELECT id, dashboard_token AS key, name, ended, status = 'started' AS is_started,
                 strftime('%Y-%m-%dT%H:%M:%SZ', created_at) AS created_at,
                 (SELECT COUNT(*) FROM players WHERE game_id = games.id) AS players,
                 (SELECT COUNT(*) FROM missions WHERE game_id = games.id) AS missions,

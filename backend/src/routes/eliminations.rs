@@ -29,6 +29,9 @@ pub async fn create(
     let mut tx = state.db.begin().await?;
     require_started(&mut tx, viewer.game_id).await?;
     let progress = Progress::load(&mut tx, viewer.game_id).await?;
+    if progress.ended {
+        return Err(ApiError::conflict("game_ended"));
+    }
 
     let mut involved = [Some(body.victim_id), body.killer_id].into_iter().flatten();
     if !involved.all(|id| progress.contains(id)) {
@@ -37,9 +40,7 @@ pub async fn create(
     if progress.is_out(body.victim_id) {
         return Err(ApiError::conflict("already_out"));
     }
-    if progress.is_finished() {
-        return Err(ApiError::conflict("game_finished"));
-    }
+    progress.require_unfinished()?;
     // Only whoever held the card about the victim can have killed them. The
     // killer may be out by now, when this kill is reported late.
     if !progress.allows(body.victim_id, body.killer_id) {
@@ -71,6 +72,9 @@ pub async fn delete(
     require_started(&mut tx, viewer.game_id).await?;
     let progress = Progress::load(&mut tx, viewer.game_id).await?;
 
+    if progress.ended {
+        return Err(ApiError::conflict("game_ended"));
+    }
     if !progress.is_out(victim_id) {
         return Err(ApiError::NOT_FOUND);
     }
