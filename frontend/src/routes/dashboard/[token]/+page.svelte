@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { ApiError, loadDashboard } from '#lib/api.ts';
+	import Replay from '#lib/components/Replay.svelte';
 	import VictoryScene from '#lib/components/VictoryScene.svelte';
 	import { nl } from '#lib/nl.ts';
 	import { rememberLink } from '#lib/recent.ts';
@@ -9,6 +10,10 @@
 	const REFRESH_MS = 5_000;
 	/** Longer leaderboards use two columns, so they still fit on a TV. */
 	const ONE_COLUMN = 9;
+	/** The same once the game is over, when the winner stands above the list. */
+	const ONE_COLUMN_FINISHED = 5;
+	/** An even longer list then needs the room of the podium. */
+	const WITH_PODIUM = 12;
 	/** Longer names of winners are smaller, for the same reason. */
 	const LONG_NAME = 14;
 
@@ -24,13 +29,16 @@
 		}))
 	);
 
+	const long = $derived(ranked.length > (board?.recap ? ONE_COLUMN_FINISHED : ONE_COLUMN));
+
 	async function refresh(token: string) {
 		try {
 			const loaded = await loadDashboard(token);
 			if (loaded.name !== board?.name) {
 				rememberLink({ kind: 'dashboard', token, game: loaded.name });
 			}
-			board = loaded;
+			// Keeps the old object when nothing changed, or the replay would start over.
+			if (JSON.stringify(loaded) !== JSON.stringify(board)) board = loaded;
 			loadedAt = new Date();
 			failure = null;
 		} catch (error) {
@@ -69,46 +77,54 @@
 	</section>
 {/snippet}
 
+{#snippet leaderboard()}
+	<section class={['panel', { long }]}>
+		<h2>{nl.dashboard.leaderboard}</h2>
+		<ol>
+			{#each ranked as entry (entry.name)}
+				<li class={{ out: entry.out }}>
+					<span class="rank">{entry.rank}</span>
+					<span class="name">{entry.name}</span>
+					<span class="kills" role="img" aria-label={nl.dashboard.kills(entry.kills)}>
+						{entry.kills}
+					</span>
+				</li>
+			{:else}
+				<li class="empty">{nl.dashboard.noKills}</li>
+			{/each}
+		</ol>
+	</section>
+{/snippet}
+
 <main>
 	{#if board}
 		<header>
 			<p><a href="/">{nl.brand}</a></p>
 			<h1>{board.name}</h1>
 		</header>
-		{#if board.started}
-			<div class={['columns', { even: ranked.length > ONE_COLUMN }]}>
-				<section class={['panel', { long: ranked.length > ONE_COLUMN }]}>
-					<h2>{nl.dashboard.leaderboard}</h2>
-					<ol>
-						{#each ranked as entry (entry.name)}
-							<li class={{ out: entry.out }}>
-								<span class="rank">{entry.rank}</span>
-								<span class="name">{entry.name}</span>
-								<span class="kills" role="img" aria-label={nl.dashboard.kills(entry.kills)}>
-									{entry.kills}
-								</span>
-							</li>
-						{:else}
-							<li class="empty">{nl.dashboard.noKills}</li>
-						{/each}
-					</ol>
-				</section>
+		{#if board.recap}
+			<div class={['columns finished', { even: long, crowded: ranked.length > WITH_PODIUM }]}>
 				<div class="side">
-					{#if board.winner}
-						<section class="winner">
-							<p class={['big', { small: board.winner.length > LONG_NAME }]}>
-								{nl.dashboard.winner(board.winner)}
-							</p>
-							<VictoryScene />
-						</section>
-					{:else}
-						<section>
-							<h2>{nl.dashboard.living(board.living.length)}</h2>
-							<ul>
-								{#each board.living as name (name)}<li>{name}</li>{/each}
-							</ul>
-						</section>
-					{/if}
+					<section class="winner">
+						<p class={['big', { small: board.winners.join().length > LONG_NAME }]}>
+							{nl.dashboard.winner(board.winners)}
+						</p>
+						<div class="podium"><VictoryScene /></div>
+					</section>
+					{@render leaderboard()}
+				</div>
+				{#key board.recap}<Replay recap={board.recap} winners={board.winners} />{/key}
+			</div>
+		{:else if board.started}
+			<div class={['columns', { even: long }]}>
+				{@render leaderboard()}
+				<div class="side">
+					<section>
+						<h2>{nl.dashboard.living(board.living.length)}</h2>
+						<ul>
+							{#each board.living as name (name)}<li>{name}</li>{/each}
+						</ul>
+					</section>
 					<section class="gone">
 						<h2>{nl.dashboard.out(board.out.length)}</h2>
 						<ul>
@@ -376,6 +392,10 @@
 			grid-template-columns: minmax(0, 10fr) minmax(0, 4fr);
 		}
 
+		.columns.finished {
+			grid-template-columns: minmax(0, 4fr) minmax(0, 10fr);
+		}
+
 		.columns .rules {
 			grid-column: auto;
 			font-size: 0.92em;
@@ -389,6 +409,45 @@
 
 		.columns.even {
 			grid-template-columns: minmax(0, 11fr) minmax(0, 9fr) minmax(0, 9fr);
+		}
+
+		.columns.finished.even {
+			grid-template-columns: minmax(0, 5fr) minmax(0, 9fr);
+		}
+
+		/* The winner stands above the list here, so both take up less room. */
+		.finished .side {
+			gap: 1em;
+		}
+
+		.finished.even .winner {
+			font-size: 0.8em;
+		}
+
+		.finished .panel {
+			padding-block: 0.8em;
+		}
+
+		.finished .panel li {
+			padding-block: 0.12em;
+			font-size: 1em;
+		}
+
+		.crowded .podium {
+			display: none;
+		}
+
+		.crowded .panel {
+			font-size: 0.8em;
+		}
+
+		.finished .name {
+			display: -webkit-box;
+			overflow: hidden;
+			-webkit-box-orient: vertical;
+			-webkit-line-clamp: 2;
+			line-clamp: 2;
+			line-height: 1.25;
 		}
 	}
 

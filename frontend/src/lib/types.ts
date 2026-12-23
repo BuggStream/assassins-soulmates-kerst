@@ -44,11 +44,26 @@ export interface StartedGame extends GameBase {
 	/** Most recent first. Without a killer, the player simply stopped. */
 	out: { id: number; name: string; killer: string | null }[];
 	spareCount: number;
+	/** Time was up before one player was left. */
+	ended: boolean;
+	/** Empty as long as the game goes on. */
+	winners: string[];
 }
 
 export type Game = SetupGame | StartedGame;
 
-/** What everybody may see on the big screen: no codes, missions or targets. */
+/** The whole game, to replay it. Players are given by their place in the circle. */
+export interface Recap {
+	/**
+	 * Each player hunts the next one, and the last hunts the first. The missions
+	 * are what others had to make this player do; all but the last were swapped.
+	 */
+	circle: { name: string; missions: string[] }[];
+	/** Without a killer, the player simply stopped. */
+	steps: { victim: number; killer: number | null }[];
+}
+
+/** What everybody may see on the big screen: no codes, missions or targets until the end. */
 export interface Dashboard {
 	name: string;
 	started: boolean;
@@ -57,7 +72,10 @@ export interface Dashboard {
 	/** Most recent first. */
 	out: { name: string; killed: boolean }[];
 	leaderboard: { name: string; kills: number; out: boolean }[];
-	winner: string | null;
+	/** Empty as long as the game goes on. */
+	winners: string[];
+	/** Only for a finished game. */
+	recap: Recap | null;
 }
 
 /** One row in the admin panel. */

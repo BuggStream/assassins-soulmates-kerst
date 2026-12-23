@@ -1,0 +1,154 @@
+/** Turns a finished game into the scenes of its replay. */
+
+import type { Recap } from './types.ts';
+
+/** Players are given by their place in the circle, like in {@link Recap}. */
+interface Hunt {
+	hunter: number;
+	victim: number;
+	mission: string;
+	/** Which elimination this is part of. Missing for what is still in play at the end. */
+	step?: number;
+}
+
+export type Scene = {
+	/** Who is still in when the scene starts, in hunting order. */
+	ring: number[];
+} & (
+	| { kind: 'start' | 'awards' | 'finale' }
+	/** A mission that turned out too hard. The one it was swapped for comes next. */
+	| ({ kind: 'swap' } & Hunt)
+	/** The victim is out at the end of these two. */
+	| ({ kind: 'kill' | 'stop' } & Hunt)
+	/** A mission still in play at the end. Whoever is left alone is their own hunter. */
+	| ({ kind: 'unfinished' } & Hunt)
+);
+
+export function makeScenes(recap: Recap): Scene[] {
+	let ring = recap.circle.map((_, place) => place);
+	const scenes: Scene[] = [{ kind: 'start', ring }];
+	const addHunt = (kind: 'kill' | 'stop' | 'unfinished', victim: number, step?: number) => {
+		const hunter = ring[(ring.indexOf(victim) + ring.length - 1) % ring.length];
+		const { missions } = recap.circle[victim];
+		missions.forEach((mission, index) => {
+			const last = index === missions.length - 1;
+			scenes.push({ kind: last ? kind : 'swap', ring, hunter, victim, mission, step });
+		});
+	};
+
+	for (const [index, { victim, killer }] of recap.steps.entries()) {
+		addHunt(killer === null ? 'stop' : 'kill', victim, index + 1);
+		ring = ring.filter((player) => player !== victim);
+	}
+	for (const player of ring) addHunt('unfinished', player);
+	if (makeAwards(recap).length > 0) scenes.push({ kind: 'awards', ring });
+	scenes.push({ kind: 'finale', ring });
+	return scenes;
+}
+
+export interface Award {
+	kind: 'first' | 'streak' | 'chain' | 'bigFish' | 'elusive' | 'quiet' | 'hardTarget';
+	/** For a chain, everybody caught the next one in this list. */
+	players: number[];
+	/** Kills in a row, kills of the big fish, hunters outlasted, or the number of swaps. */
+	count: number;
+}
+
+/** An award that this many players share says little. */
+const MAX_SHARED = 3;
+/** Two in a row happens in nearly every game. */
+const MIN_CHAIN = 3;
+
+export function makeAwards({ circle, steps }: Recap): Award[] {
+	const awards: Award[] = [];
+	const give = (kind: Award['kind'], players: number[], count = 0) => {
+		const unique = [...new Set(players)];
+		if (unique.length > 0 && unique.length <= MAX_SHARED) {
+			awards.push({ kind, players: unique, count });
+		}
+	};
+	const everyone = circle.map((_, place) => place);
+	const kills = steps.flatMap(({ victim, killer }) =>
+		killer === null ? [] : [{ victim, killer }]
+	);
+	const score = (player: number) => kills.filter(({ killer }) => killer === player).length;
+
+	const first = kills.at(0)?.victim;
+	if (first !== undefined) give('first', [first]);
+
+	let run = 0;
+	const runs = kills.map(({ killer }, index) => {
+		run = killer === kills[index - 1]?.killer ? run + 1 : 1;
+		return { killer, run };
+	});
+	const longest = Math.max(0, ...runs.map((r) => r.run));
+	if (longest >= 2) {
+		give(
+			'streak',
+			runs.filter((r) => r.run === longest).map((r) => r.killer),
+			longest
+		);
+	}
+
+	// Every hunter in a chain is the next one to be caught.
+	let chain: typeof kills = [];
+	let best = chain;
+	for (const kill of kills) {
+		chain = chain.at(-1)?.killer === kill.victim ? [...chain, kill] : [kill];
+		if (chain.length > best.length) best = chain;
+	}
+	if (best.length >= MIN_CHAIN) {
+		const caught = best.map(({ victim }) => victim);
+		const players = [...caught, best[best.length - 1].killer].reverse();
+		awards.push({ kind: 'chain', players, count: best.length });
+	}
+
+	const biggest = Math.max(0, ...kills.map(({ victim }) => score(victim)));
+	if (biggest >= 2) {
+		give(
+			'bigFish',
+			kills.filter(({ victim }) => score(victim) === biggest).map(({ killer }) => killer),
+			biggest
+		);
+	}
+
+	const outlasted = circle.map(() => 0);
+	let ring = everyone;
+	for (const { victim, killer } of steps) {
+		const target = ring[(ring.indexOf(victim) + 1) % ring.length];
+		if (killer !== null) outlasted[target] += 1;
+		ring = ring.filter((player) => player !== victim);
+	}
+	const toughest = Math.max(...outlasted);
+	if (toughest >= 2) {
+		give(
+			'elusive',
+			everyone.filter((player) => outlasted[player] === toughest),
+			toughest
+		);
+	}
+
+	// Outlasting less than half of the others isn't surviving for long.
+	const half = (circle.length - 1) / 2;
+	const gone = new Set(steps.map(({ victim }) => victim));
+	const quietSurvivors = everyone.filter((player) => !gone.has(player) && score(player) === 0);
+	const lastQuiet = steps.findLastIndex(
+		({ victim, killer }) => killer !== null && score(victim) === 0
+	);
+	if (quietSurvivors.length > 0) {
+		if (steps.length >= half) give('quiet', quietSurvivors);
+	} else if (lastQuiet >= half) {
+		give('quiet', [steps[lastQuiet].victim]);
+	}
+
+	const swaps = (player: number) => circle[player].missions.length - 1;
+	const most = Math.max(0, ...everyone.map(swaps));
+	if (most > 0) {
+		give(
+			'hardTarget',
+			everyone.filter((player) => swaps(player) === most),
+			most
+		);
+	}
+	return awards;
+}

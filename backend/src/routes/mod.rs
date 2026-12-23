@@ -64,6 +64,7 @@ fn api() -> Router<AppState> {
         .route("/game/copy", post(games::copy))
         .route("/game/start", post(game::start))
         .route("/game/reopen", post(game::reopen))
+        .route("/game/end", post(game::end).delete(game::resume))
         .route("/game/swap", post(game::swap))
         .route("/game/cards.pdf", get(game::cards_pdf))
         .route("/game/eliminations", post(eliminations::create))

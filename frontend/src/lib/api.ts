@@ -73,6 +73,9 @@ export function gameApi(token: string) {
 		deleteMission: (id: number, seen: MissionInput) => send('DELETE', `/missions/${id}`, seen),
 		start: () => send('POST', '/game/start'),
 		reopen: (confirmName: string) => send('POST', '/game/reopen', { confirmName }),
+		/** Time is up: whoever is still in and has the most kills wins. */
+		end: () => send('POST', '/game/end'),
+		resume: () => send('DELETE', '/game/end'),
 		eliminate: (victimId: number, killerId: number | null) =>
 			send('POST', '/game/eliminations', { victimId, killerId }),
 		undoElimination: (victimId: number) => send('DELETE', `/game/eliminations/${victimId}`),

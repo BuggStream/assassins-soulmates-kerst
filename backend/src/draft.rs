@@ -110,6 +110,9 @@ pub fn draft<R: Rng>(
         .collect()
 }
 
+/// A victim, and their killer if there was one.
+pub type Report = (i64, Option<i64>);
+
 /// The drawn circle, which stays the same during the whole game.
 pub struct Circle {
     /// The player who hunted each target at the start.
@@ -136,6 +139,16 @@ impl Circle {
         self.hunters.contains_key(&player_id)
     }
 
+    /// Everybody in hunting order: each player hunts the next one.
+    pub fn order(&self) -> Vec<i64> {
+        let targets: HashMap<i64, i64> = self.hunters.iter().map(|(&t, &h)| (h, t)).collect();
+        let first = targets.keys().min().copied();
+        std::iter::successors(first, |player| {
+            targets.get(player).copied().filter(|t| Some(*t) != first)
+        })
+        .collect()
+    }
+
     /// Who holds the card about `target_id` now. A killer takes over the
     /// victim's card, so that is the nearest living predecessor in the circle.
     ///
@@ -152,13 +165,16 @@ impl Circle {
         Some(holder)
     }
 
-    /// Whether these (victim, killer) reports can all be true, in whatever
-    /// order they really happened. Without a killer, the player simply stopped.
+    /// Puts these (victim, killer) reports in an order in which they can have
+    /// happened, or returns `None` when they can't all be true. Without a
+    /// killer, the player simply stopped.
     ///
     /// Reports can come in late, so a killer may be reported out before their
-    /// own last kill is. Each victim may occur only once.
-    pub fn is_possible(&self, eliminations: &[(i64, Option<i64>)]) -> bool {
+    /// own last kill is. Apart from that, the order stays as reported. Each
+    /// victim may occur only once.
+    pub fn possible_order(&self, eliminations: &[Report]) -> Option<Vec<Report>> {
         let mut left = eliminations.to_vec();
+        let mut ordered = Vec::with_capacity(left.len());
         let mut out = HashSet::new();
         // Replaying a report never blocks another one, so any order that works is fine.
         while !left.is_empty() {
@@ -166,11 +182,12 @@ impl Circle {
                 let has_kills_left = left.iter().any(|&(_, k)| k == Some(victim));
                 let fits = killer.is_none() || killer == self.card_holder(victim, &out);
                 !has_kills_left && fits
-            });
-            let Some(next) = next else { return false };
-            out.insert(left.swap_remove(next).0);
+            })?;
+            let report = left.remove(next);
+            out.insert(report.0);
+            ordered.push(report);
         }
-        true
+        Some(ordered)
     }
 }
 
@@ -340,8 +357,6 @@ mod tests {
     /// Compares the rule with trying every order, moving the cards by hand.
     #[test]
     fn reports_are_possible_when_some_order_of_events_explains_them() {
-        type Report = (i64, Option<i64>);
-
         fn explained(hand: &HashMap<i64, i64>, left: &[Report]) -> bool {
             left.is_empty()
                 || left.iter().enumerate().any(|(i, &(victim, killer))| {
@@ -379,7 +394,25 @@ mod tests {
                 })
                 .collect();
             let expected = explained(&hand, &reports);
-            assert_eq!(circle.is_possible(&reports), expected, "{size} {reports:?}");
+            let order = circle.possible_order(&reports);
+            assert_eq!(order.is_some(), expected, "{size} {reports:?}");
+            if let Some(order) = order {
+                // Replays from start to finish, and only moves what has to move.
+                let mut hand = hand.clone();
+                for &(victim, killer) in &order {
+                    let next = hand.remove(&victim).unwrap();
+                    let hunter = *hand.iter().find(|(_, t)| **t == victim).unwrap().0;
+                    assert!(killer.is_none_or(|k| k == hunter), "{reports:?} {order:?}");
+                    hand.insert(hunter, next);
+                }
+                assert_eq!(circle.possible_order(&order), Some(order.clone()));
+                let sorted = |reports: &[Report]| {
+                    let mut reports = reports.to_vec();
+                    reports.sort();
+                    reports
+                };
+                assert_eq!(sorted(&order), sorted(&reports));
+            }
             *(if expected {
                 &mut possible
             } else {
