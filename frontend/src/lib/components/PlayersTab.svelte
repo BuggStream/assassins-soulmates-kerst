@@ -4,6 +4,7 @@
 	import { ask } from '#lib/dialog.svelte.ts';
 	import { nl } from '#lib/nl.ts';
 	import type { Game, Player } from '#lib/types.ts';
+	import DashboardLink from './DashboardLink.svelte';
 	import ImportPlayers from './ImportPlayers.svelte';
 
 	interface Props {
@@ -74,6 +75,13 @@
 	}
 </script>
 
+{#snippet lock()}
+	<svg viewBox="0 0 16 16" aria-hidden="true">
+		<path d="M4.5 7V5a3.5 3.5 0 0 1 7 0v2" />
+		<rect x="2.5" y="7" width="11" height="7.5" rx="1.5" />
+	</svg>
+{/snippet}
+
 <section class="paper">
 	<h2>{nl.players.title(game.players.length)}</h2>
 	{#if game.me.isOrganiser}
@@ -102,6 +110,13 @@
 			<button class="primary" disabled={busy}>{nl.players.add}</button>
 		</form>
 		<ImportPlayers {api} {refresh} />
+		<details>
+			<summary>{nl.players.dashboardTitle}</summary>
+			<div class="stack">
+				<p>{nl.players.dashboardHint}</p>
+				<DashboardLink token={game.dashboardToken} />
+			</div>
+		</details>
 	{/if}
 	{#if error}<p class="notice error" role="alert">{error}</p>{/if}
 
@@ -144,11 +159,15 @@
 					{#if player.token || canEdit(player)}
 						<div class="row">
 							{#if player.token}
-								<button onclick={() => copy(player)}>
+								<button class="secret" onclick={() => copy(player)}>
+									{@render lock()}
 									{copiedId === player.id ? nl.copied : nl.copyLink}
 								</button>
 								{#if canShare && player.id !== game.me.id}
-									<button onclick={() => share(player)}>{nl.players.shareLink}</button>
+									<button class="secret" onclick={() => share(player)}>
+										{@render lock()}
+										{nl.players.shareLink}
+									</button>
 								{/if}
 							{/if}
 							{#if canEdit(player)}
@@ -194,6 +213,31 @@
 
 	.player label {
 		min-height: 2.75rem;
+	}
+
+	/* Stands out from other buttons: whoever gets this link can read nearly every mission. */
+	.secret {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		border: 2px dashed #8a5a00;
+		background: #f8dc94;
+	}
+
+	.secret:hover:not(:disabled) {
+		background: #f1cb6a;
+	}
+
+	.secret svg {
+		width: 1rem;
+		height: 1rem;
+		fill: currentcolor;
+	}
+
+	.secret path {
+		fill: none;
+		stroke: currentcolor;
+		stroke-width: 2;
 	}
 
 	.name {

@@ -27,6 +27,7 @@ interface GameBase {
 	name: string;
 	me: { id: number; name: string; isOrganiser: boolean };
 	players: Player[];
+	dashboardToken: string;
 }
 
 export interface SetupGame extends GameBase {
@@ -43,7 +44,6 @@ export interface StartedGame extends GameBase {
 	/** Most recent first. Without a killer, the player simply stopped. */
 	out: { id: number; name: string; killer: string | null }[];
 	spareCount: number;
-	dashboardToken: string;
 }
 
 export type Game = SetupGame | StartedGame;
@@ -52,6 +52,7 @@ export type Game = SetupGame | StartedGame;
 export interface Dashboard {
 	name: string;
 	started: boolean;
+	/** Before the start: everybody who signed up. */
 	living: string[];
 	/** Most recent first. */
 	out: { name: string; killed: boolean }[];

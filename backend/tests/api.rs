@@ -920,13 +920,21 @@ async fn reopening_clears_the_eliminations() {
 async fn the_dashboard_shows_names_and_kills_and_nothing_else() {
     let game = Game::new().await;
     game.fill().await;
+    // Before the start: who signed up, by name rather than by when.
+    game.app
+        .post("/players", &game.anna, json!({ "name": "anton" }))
+        .await
+        .ok();
     assert_eq!(
         game.dashboard().await,
         json!({
-            "name": "Kerst 2026", "started": false, "living": [], "out": [],
-            "leaderboard": [], "winner": null
+            "name": "Kerst 2026", "started": false,
+            "living": ["Anna", "anton", "Bram", "Cees", "Daan"],
+            "out": [], "leaderboard": [], "winner": null
         })
     );
+    let anton = format!("/players/{}", game.id("anton").await);
+    game.app.delete(&anton, &game.anna).await.ok();
     game.start().await;
     let order = circle(&game).await;
     let [a, b, c, d] = [&order[0], &order[1], &order[2], &order[3]].map(String::as_str);
@@ -984,8 +992,10 @@ async fn the_leaderboard_puts_most_kills_first() {
 async fn dashboard_and_moderator_links_are_not_interchangeable() {
     let game = Game::new().await;
     game.fill().await;
-    game.start().await;
     let token = game.dashboard_token().await;
+    assert_eq!(game.app.view(&game.bram).await["dashboardToken"], token);
+    game.start().await;
+    // The same link keeps working.
     assert_eq!(game.app.view(&game.bram).await["dashboardToken"], token);
 
     for wrong in [&game.anna, &game.bram, "", "fout"] {

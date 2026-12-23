@@ -131,7 +131,7 @@ docker compose stop && tar -C ../kerst-backup-<date> --owner=10001 --group=10001
 ## Organising a game
 
 1. **Create the game** with the shared password. You become the organiser, a moderator and a player. Save your own link; it cannot be recovered without it.
-2. **Add the players**, one by one or as a comma-separated list, and make at least one other person a moderator. Names must be unique, because the cards show only a name. Moderators can help to add players, but only you decide who is a moderator.
+2. **Add the players**, one by one or as a comma-separated list, and make at least one other person a moderator. Names must be unique, because the cards show only a name. Moderators can help to add players, but only you decide who is a moderator. Share the dashboard ("Laat iedereen zien wie er meedoet") so that everybody can check the list of players.
 3. **Send each moderator their own link** privately. Links are personal: they decide which missions stay hidden.
 4. **Write missions** together. Aim for at least two personal missions per moderator and some extra general ones, so there are spares to swap in.
 5. **Start** once the checklist is complete. Any moderator can do this. Players and missions are then locked.
@@ -145,7 +145,7 @@ Preferably have someone who isn't playing do steps 6 and 7, since the PDF contai
 
 **Reporting an elimination:** a moderator picks who is out and who did it. The app refuses a combination that doesn't match the draw. A kill may be reported late, also when the killer has been caught since: they are listed separately under "Door wie?". If someone stops playing, choose "Niemand" instead: nobody scores, and the card list shows which player now needs their card. Only the latest report can be undone.
 
-**Dashboard:** open the link under "Scorebord" on a TV or tablet. It updates itself and shows the leaderboard, who is still in, who is out and a short summary of the rules. It contains no secrets and gives no access to anything else.
+**Dashboard:** open the link under "Scorebord" on a TV or tablet. It updates itself and shows the leaderboard, who is still in, who is out and a short summary of the rules. Before the start, the same link shows who signed up. It contains no secrets and gives no access to anything else.
 
 **Swapping a mission:** enter the code of the current card. The app answers with the code of the spare to hand over. If the new card has no name on the back, the player copies it from the old card.
 
