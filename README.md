@@ -20,7 +20,7 @@ The app handles the setup (players, missions, the random draw and printable card
 cp .env.example .env
 ```
 
-Set `CREATE_PASSWORD` in `.env` to a long random password, then:
+Set `CREATE_PASSWORD` in `.env` to a long random password. Then either use the [published image](#published-image), or build it from the sources:
 
 ```bash
 docker compose up -d --build
@@ -37,6 +37,22 @@ The app listens on `127.0.0.1:8080`. Put your own HTTPS proxy in front of it. Do
 | `DATABASE_PATH` | `kerst.db` (image: `/data/kerst.db`) | SQLite file |
 | `PORT` | `8080` | Port to listen on |
 | `STATIC_DIR` | `../frontend/build` (image: `/srv/www`) | Built frontend |
+
+### Published image
+
+Every change on `main` that passes the tests is published as `ghcr.io/buggstream/assassins-soulmates-kerst`, for `linux/amd64`. The package is private, so a server has to log in once. GitHub only accepts a [personal access token (classic)](https://github.com/settings/tokens/new?scopes=read:packages) for this. Give it the `read:packages` scope and nothing else, and paste it when asked for a password:
+
+```bash
+docker login ghcr.io -u BuggStream
+```
+
+The server only needs `compose.yaml` and `.env`. To install or update:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+To go back to an older version, replace `latest` in `compose.yaml` with the full commit hash of that version.
 
 ### Admin panel
 
@@ -129,5 +145,7 @@ cd backend && cargo test && cargo clippy --all-targets
 ```bash
 cd frontend && npm run check
 ```
+
+GitHub Actions runs these for every pull request, and builds the image. See `.github/workflows/ci.yml`.
 
 The game rules are in `backend/src/draft.rs`, and everything about what a moderator may see is in `backend/src/visibility.rs`.

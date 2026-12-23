@@ -1,7 +1,8 @@
 services:
   app:
+    # Published by GitHub Actions. `--build` builds it from the sources instead.
+    image: ghcr.io/buggstream/assassins-soulmates-kerst:latest
     build: .
-    image: assassins-kerst
     restart: unless-stopped
     environment:
       CREATE_PASSWORD: ${CREATE_PASSWORD:?copy .env.example to .env and set a password}
