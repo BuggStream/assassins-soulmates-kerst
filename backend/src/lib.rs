@@ -16,6 +16,7 @@ use sqlx::{
     SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
 };
+use tokio::sync::Semaphore;
 
 use crate::gate::{AdminGate, PasswordGate};
 
@@ -24,6 +25,8 @@ pub struct AppState {
     pub db: SqlitePool,
     pub create_gate: Arc<PasswordGate>,
     pub admin_gate: Arc<AdminGate>,
+    /// Making a PDF can take hundreds of megabytes, so only one at a time.
+    pub pdf_turn: Arc<Semaphore>,
 }
 
 impl AppState {
@@ -33,6 +36,7 @@ impl AppState {
             db,
             create_gate: Arc::new(PasswordGate::new(create_password)),
             admin_gate: Arc::new(AdminGate::new(admin_password)),
+            pdf_turn: Arc::new(Semaphore::new(1)),
         }
     }
 }
@@ -60,7 +64,13 @@ async fn connect(options: SqliteConnectOptions) -> anyhow::Result<SqlitePool> {
         .max_connections(1)
         .idle_timeout(None)
         .max_lifetime(None)
-        .connect_with(options.foreign_keys(true))
+        .connect_with(
+            options
+                .foreign_keys(true)
+                // Large changes otherwise need a writable folder for temporary
+                // files, which the container doesn't have.
+                .pragma("temp_store", "MEMORY"),
+        )
         .await?;
     sqlx::migrate!().run(&pool).await?;
     Ok(pool)

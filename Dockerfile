@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-
 FROM node:24-slim AS frontend
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
@@ -25,15 +23,17 @@ COPY backend/src/ ./src/
 # Cargo goes by timestamps: the sources must be newer than the empty app.
 RUN touch src/main.rs src/lib.rs \
     && cargo build --release --locked \
-    && cp target/release/kerst-backend /kerst-backend
+    && cp target/release/kerst-backend /kerst-backend \
+    && mkdir -m 0700 /data
 
-FROM debian:trixie-slim
-RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin kerst \
-    && install -d -o kerst -g kerst -m 0700 /data
+# Only the C libraries: no shell, package manager or other programs that would
+# help an intruder. The commands above therefore also prepare /data.
+FROM gcr.io/distroless/cc-debian13:nonroot
+COPY --from=backend --chown=10001:10001 /data /data
 COPY --from=backend /kerst-backend /usr/local/bin/kerst-backend
 COPY --from=frontend /src/frontend/build /srv/www
 ENV STATIC_DIR=/srv/www DATABASE_PATH=/data/kerst.db PORT=8080
-USER kerst
+USER 10001:10001
 VOLUME /data
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/kerst-backend"]

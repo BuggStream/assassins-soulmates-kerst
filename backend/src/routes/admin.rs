@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AppState,
-    auth::Admin,
+    auth::{Admin, Visitor},
     error::{ApiError, ApiResult},
     progress::Progress,
 };
@@ -33,9 +33,10 @@ pub struct Session {
 
 pub async fn log_in(
     State(state): State<AppState>,
+    visitor: Visitor,
     Json(body): Json<LogIn>,
 ) -> ApiResult<(StatusCode, Json<Session>)> {
-    let token = state.admin_gate.log_in(&body.password)?;
+    let token = state.admin_gate.log_in(visitor, &body.password)?;
     Ok((StatusCode::CREATED, Json(Session { token })))
 }
 

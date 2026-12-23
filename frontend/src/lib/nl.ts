@@ -294,6 +294,8 @@ export const nl = {
 			'Deze speler is moderator en kon de missie al lezen. Schrijf een nieuwe missie over deze speler.',
 		unknown_target: 'Deze speler doet niet meer mee.',
 		too_many_missions: 'Er kunnen geen missies meer bij.',
+		too_many_games:
+			'Er staan te veel spellen op deze server. Vraag de beheerder om oude spellen te verwijderen.',
 		already_started: 'Het spel is al gestart. Er kan niets meer worden aangepast.',
 		not_started: 'Het spel is nog niet gestart.',
 		not_ready: 'Het spel kan nog niet starten. Bekijk wat er nog ontbreekt.',

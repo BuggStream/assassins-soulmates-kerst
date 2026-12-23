@@ -10,19 +10,21 @@ use axum::http::StatusCode;
 use subtle::ConstantTimeEq;
 
 use crate::{
-    auth::new_token,
+    auth::{Visitor, new_token},
     error::{ApiError, ApiResult},
 };
 
+/// Per visitor, so that nobody can lock out the others.
 const MAX_FAILURES: usize = 10;
+/// For all visitors together, against guessing from many addresses at once.
+const MAX_FAILURES_IN_TOTAL: usize = 1000;
 const FAILURE_WINDOW: Duration = Duration::from_secs(60);
 const SESSION_LENGTH: Duration = Duration::from_secs(12 * 60 * 60);
 
-/// Checks a shared password. The limit is global rather than per address,
-/// because behind a proxy every request has the same one.
+/// Checks a shared password, and limits how often it can be guessed.
 pub struct PasswordGate {
     password: String,
-    failures: Mutex<Vec<Instant>>,
+    failures: Mutex<Vec<(Visitor, Instant)>>,
 }
 
 impl PasswordGate {
@@ -33,10 +35,11 @@ impl PasswordGate {
         }
     }
 
-    pub fn check(&self, attempt: &str) -> ApiResult<()> {
+    pub fn check(&self, visitor: Visitor, attempt: &str) -> ApiResult<()> {
         let mut failures = self.failures.lock().expect("lock is never poisoned");
-        failures.retain(|at| at.elapsed() < FAILURE_WINDOW);
-        if failures.len() >= MAX_FAILURES {
+        failures.retain(|(_, at)| at.elapsed() < FAILURE_WINDOW);
+        let own = failures.iter().filter(|(who, _)| *who == visitor).count();
+        if own >= MAX_FAILURES || failures.len() >= MAX_FAILURES_IN_TOTAL {
             return Err(ApiError::Client(
                 StatusCode::TOO_MANY_REQUESTS,
                 "too_many_attempts",
@@ -45,7 +48,7 @@ impl PasswordGate {
         if bool::from(self.password.as_bytes().ct_eq(attempt.as_bytes())) {
             return Ok(());
         }
-        failures.push(Instant::now());
+        failures.push((visitor, Instant::now()));
         Err(ApiError::Client(StatusCode::FORBIDDEN, "wrong_password"))
     }
 }
@@ -66,11 +69,11 @@ impl AdminGate {
         }
     }
 
-    pub fn log_in(&self, attempt: &str) -> ApiResult<String> {
+    pub fn log_in(&self, visitor: Visitor, attempt: &str) -> ApiResult<String> {
         let Some(password) = &self.password else {
             return Err(ApiError::Client(StatusCode::FORBIDDEN, "admin_disabled"));
         };
-        password.check(attempt)?;
+        password.check(visitor, attempt)?;
         let token = new_token();
         let mut sessions = self.sessions.lock().expect("lock is never poisoned");
         sessions.retain(|_, since| since.elapsed() < SESSION_LENGTH);
@@ -88,5 +91,21 @@ impl AdminGate {
         sessions
             .get(token)
             .is_some_and(|since| since.elapsed() < SESSION_LENGTH)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guessing_from_many_addresses_is_limited_too() {
+        let gate = PasswordGate::new("goed".into());
+        let visitor = |n: u32| Visitor(Some(std::net::Ipv4Addr::from(n).into()));
+        for n in 0..MAX_FAILURES_IN_TOTAL as u32 {
+            assert!(gate.check(visitor(n), "goed").is_ok());
+            assert!(gate.check(visitor(n), "fout").is_err());
+        }
+        assert!(gate.check(visitor(u32::MAX), "goed").is_err());
     }
 }

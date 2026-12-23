@@ -1,11 +1,15 @@
 # Tests every pull request. On main it also publishes the Docker image to the
-# GitHub container registry, as a private package.
+# GitHub container registry, as a private package. A weekly run does the same,
+# so that the image picks up fixes in its base images.
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "23 3 * * 1" # Monday 03:23 UTC
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -27,8 +31,11 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The same version as in the Dockerfile.
-      - run: rustup toolchain install 1.100 --profile minimal --component clippy,rustfmt && rustup default 1.100
+      - name: Install the Rust version of the Dockerfile
+        run: |
+          version=$(sed -n 's/^FROM rust:\([0-9.]*\).*/\1/p' ../Dockerfile)
+          rustup toolchain install "$version" --profile minimal --component clippy,rustfmt
+          rustup default "$version"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: backend
@@ -49,17 +56,27 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npx prettier --check .
       - run: npm run check
+
+  # Known vulnerabilities in the Rust libraries. Only weekly, and nothing waits
+  # for it: a new one must not block a change or a fresh image.
+  audit:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cargo install --locked cargo-audit@0.23.0
+      # Ignored: quick-xml, which Typst only uses to read citation styles. We
+      # have none. Remove these once Typst uses quick-xml 0.41 or newer.
+      - run: cargo audit --file backend/Cargo.lock --ignore RUSTSEC-2026-0194 --ignore RUSTSEC-2026-0195
 
   image:
     needs: [backend, frontend]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    permissions:
-      contents: read
-      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -68,34 +85,46 @@ jobs:
         with:
           context: .
           load: true
+          pull: true
           tags: assassins-soulmates-kerst:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Check that the image works
         run: |
-          docker run -d --name app -e CREATE_PASSWORD=test -p 127.0.0.1:8080:8080 assassins-soulmates-kerst:ci
+          docker run -d --name app --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -e CREATE_PASSWORD=test -p 127.0.0.1:8080:8080 assassins-soulmates-kerst:ci
           trap 'docker logs app' EXIT
           curl -sSf --retry 10 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/ | grep -q '<html'
           curl -sSf --json '{"name":"Test","organiserName":"Anna","password":"test"}' http://127.0.0.1:8080/api/games | grep -q token
 
-      - name: Log in to the container registry
-        if: github.ref == 'refs/heads/main'
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+  # A separate job, so that pull requests never get a token that can publish.
+  publish:
+    needs: image
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Nothing is compiled again: every layer is still there from the first step.
+      # Nothing is compiled again: the image job has just put every layer in the cache.
       # `docker push` doesn't work here, the registry answers "unknown blob".
       - name: Publish
-        if: github.ref == 'refs/heads/main'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: true
           provenance: false
+          cache-from: type=gha
           tags: |
             ${{ env.IMAGE }}:latest
             ${{ env.IMAGE }}:${{ github.sha }}

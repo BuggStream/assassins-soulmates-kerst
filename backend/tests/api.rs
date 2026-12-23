@@ -63,6 +63,10 @@ impl TestApp {
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(body.to_string()))
             .unwrap();
+        self.send(request).await
+    }
+
+    async fn send(&self, request: Request<Body>) -> Reply {
         let response = self.router.clone().oneshot(request).await.unwrap();
         Reply {
             status: response.status(),
@@ -1093,6 +1097,31 @@ async fn a_moderator_who_copies_a_game_becomes_the_organiser_of_the_copy() {
 }
 
 #[tokio::test]
+async fn the_number_of_games_is_limited() {
+    let game = Game::new().await;
+    game.fill().await;
+    game.start().await;
+    sqlx::query(
+        "WITH RECURSIVE n (i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < 100)
+         INSERT INTO games (name, dashboard_token) SELECT 'Vol', i FROM n",
+    )
+    .execute(&game.app.db)
+    .await
+    .unwrap();
+
+    let body = json!({ "name": "Kerst", "organiserName": "Anna", "password": "kerst" });
+    for reply in [
+        game.app.post("/games", "", body).await,
+        game.app
+            .post("/game/copy", &game.bram, json!({ "name": "Kopie" }))
+            .await,
+    ] {
+        reply.fails(StatusCode::CONFLICT, "too_many_games");
+    }
+    assert_eq!(game.app.count("games").await, 100);
+}
+
+#[tokio::test]
 async fn importing_players_skips_duplicates_and_is_all_or_nothing() {
     let game = Game::new().await;
     let import = async |token: &str, names: Value| {
@@ -1205,6 +1234,42 @@ async fn the_admin_panel_needs_its_own_password() {
     // That doesn't stop anyone from creating a game.
     let body = json!({ "name": "Kerst", "organiserName": "Anna", "password": "kerst" });
     app.post("/games", "", body).await.ok();
+}
+
+#[tokio::test]
+async fn wrong_passwords_only_lock_out_the_visitor_who_types_them() {
+    let app = TestApp::new().await;
+    let log_in = async |forwarded: &str, password: &str| {
+        let request = Request::post("/api/admin/session")
+            .header("x-forwarded-for", forwarded)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({ "password": password }).to_string()))
+            .unwrap();
+        app.send(request).await
+    };
+    let too_many = (StatusCode::TOO_MANY_REQUESTS, "too_many_attempts");
+
+    // Made-up addresses in front of the real one don't help.
+    for n in 0..10 {
+        log_in(&format!("10.0.0.{n}, 203.0.113.5"), "fout")
+            .await
+            .fails(StatusCode::FORBIDDEN, "wrong_password");
+    }
+    log_in("203.0.113.5", "baas")
+        .await
+        .fails(too_many.0, too_many.1);
+    log_in("203.0.113.5, 203.0.113.6", "baas").await.ok();
+
+    // Neither does another address from the same IPv6 network.
+    for n in 0..10 {
+        log_in(&format!("2001:db8:1:2::{n}"), "fout")
+            .await
+            .fails(StatusCode::FORBIDDEN, "wrong_password");
+    }
+    log_in("2001:db8:1:2:ffff::1", "baas")
+        .await
+        .fails(too_many.0, too_many.1);
+    log_in("2001:db8:1:3::1", "baas").await.ok();
 }
 
 #[tokio::test]

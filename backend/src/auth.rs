@@ -1,6 +1,11 @@
 //! There are no accounts: the secret in a link identifies a moderator, or gives
 //! read access to one dashboard. The admin logs in with a password.
 
+use std::{
+    convert::Infallible,
+    net::{IpAddr, Ipv6Addr},
+};
+
 use axum::{
     extract::FromRequestParts,
     http::{header::AUTHORIZATION, request::Parts},
@@ -75,6 +80,33 @@ impl FromRequestParts<AppState> for Admin {
                 token: token.to_owned(),
             })
             .ok_or(ApiError::LOGGED_OUT)
+    }
+}
+
+/// Where a request comes from, to count wrong passwords per visitor. `None`
+/// without a proxy in front.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Visitor(pub Option<IpAddr>);
+
+impl<S: Sync> FromRequestParts<S> for Visitor {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Infallible> {
+        // The last address is the one our own proxy saw. Visitors can make up
+        // the ones before it.
+        let address = parts
+            .headers
+            .get_all("x-forwarded-for")
+            .iter()
+            .next_back()
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.rsplit(',').next())
+            .and_then(|value| value.trim().parse::<IpAddr>().ok());
+        Ok(Self(address.map(|address| match address.to_canonical() {
+            // One connection usually has a whole /64 network of these.
+            IpAddr::V6(v6) => Ipv6Addr::from_bits(v6.to_bits() >> 64 << 64).into(),
+            v4 => v4,
+        })))
     }
 }
 

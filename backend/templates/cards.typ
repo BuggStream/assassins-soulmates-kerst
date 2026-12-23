@@ -23,17 +23,25 @@
 // Shows a string at the largest size at which every word fits the width and all
 // lines fit the height. The backend adds zero-width spaces to very long words.
 #let fit(string, largest, smallest, weight: "regular") = layout(space => {
-  let words = string.split(regex("[ \u{200b}]"))
-  let fits(size) = {
-    let styled = text.with(size: size, weight: weight)
-    (
-      measure(styled(string), width: space.width).height <= space.height
-        and words.all(word => measure(styled(word)).width <= space.width)
-    )
+  let styled(size, body) = text(size: size, weight: weight, body)
+  // One word per line: as wide as the widest word. Grows along with the size.
+  let words = string.split(regex("[ \u{200b}]")).join(linebreak())
+  let widest = measure(styled(largest, words)).width
+  let fits(size) = (
+    widest * (size / largest) <= space.width
+      and measure(styled(size, string), width: space.width).height <= space.height
+  )
+  // Halves the range each time: Typst remembers every attempt until the PDF is
+  // done, so trying all sizes in turn takes a lot of memory.
+  let step = 0.5pt
+  let low = 0
+  let high = calc.round((largest - smallest) / step)
+  if fits(largest) { low = high }
+  while low < high {
+    let middle = calc.ceil((low + high) / 2)
+    if fits(smallest + middle * step) { low = middle } else { high = middle - 1 }
   }
-  let size = largest
-  while size > smallest and not fits(size) { size -= 0.5pt }
-  text(size: size, weight: weight, string)
+  styled(smallest + low * step, string)
 })
 
 #let label(body) = text(font: mono, size: 7.5pt, weight: "bold", tracking: 1.5pt, fill: red, upper(body))
