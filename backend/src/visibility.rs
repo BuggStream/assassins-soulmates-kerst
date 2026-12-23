@@ -49,10 +49,13 @@ struct PlayerView {
     is_organiser: bool,
     #[serde(skip)]
     added_by: Option<i64>,
-    /// See [`Viewer::manages`].
+    /// See [`Viewer::may_edit`].
     #[sqlx(skip)]
-    can_manage: bool,
-    /// Only for whoever manages this player, to share the link.
+    can_edit: bool,
+    /// See [`Viewer::may_set_role`].
+    #[sqlx(skip)]
+    can_set_role: bool,
+    /// Only for whoever may set this player's role, to share the link.
     #[serde(skip_serializing_if = "Option::is_none")]
     token: Option<String>,
 }
@@ -144,8 +147,9 @@ pub async fn game_view(db: &mut SqliteConnection, viewer: Viewer) -> ApiResult<G
     };
 
     for player in &mut players {
-        player.can_manage = viewer.manages(player.added_by);
-        if !player.can_manage {
+        player.can_edit = viewer.may_edit(player.is_moderator);
+        player.can_set_role = viewer.may_set_role(player.added_by);
+        if !player.can_set_role {
             player.token = None;
         }
     }

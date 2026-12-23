@@ -151,9 +151,12 @@ pub async fn update(
 ) -> ApiResult<StatusCode> {
     let mut tx = state.db.begin().await?;
     require_setup(&mut tx, viewer.game_id).await?;
-    let (was_moderator, is_organiser) = find_managed(&mut tx, &viewer, id).await?;
+    let player = find(&mut tx, viewer.game_id, id).await?;
 
     if let Some(name) = body.name {
+        if !viewer.may_edit(player.is_moderator) {
+            return Err(ApiError::FORBIDDEN);
+        }
         let name = input::player_name(&name)?;
         require_free_name(&mut tx, viewer.game_id, &name, Some(id)).await?;
         sqlx::query("UPDATE players SET name = ? WHERE id = ?")
@@ -162,16 +165,22 @@ pub async fn update(
             .execute(&mut *tx)
             .await?;
     }
-    if let Some(is_moderator) = body.is_moderator.filter(|new| *new != was_moderator) {
-        if is_organiser {
+    if let Some(is_moderator) = body.is_moderator {
+        if !viewer.may_set_role(player.added_by) {
+            return Err(ApiError::FORBIDDEN);
+        }
+        if player.is_organiser && !is_moderator {
             return Err(ApiError::conflict("organiser_is_fixed"));
         }
-        sqlx::query("UPDATE players SET is_moderator = ?, token = ? WHERE id = ?")
-            .bind(is_moderator)
-            .bind(is_moderator.then(new_token))
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        // Ticking the box twice must not replace a link that was already shared.
+        if is_moderator != player.is_moderator {
+            sqlx::query("UPDATE players SET is_moderator = ?, token = ? WHERE id = ?")
+                .bind(is_moderator)
+                .bind(is_moderator.then(new_token))
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
     }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -185,8 +194,11 @@ pub async fn delete(
 ) -> ApiResult<StatusCode> {
     let mut tx = state.db.begin().await?;
     require_setup(&mut tx, viewer.game_id).await?;
-    let (_, is_organiser) = find_managed(&mut tx, &viewer, id).await?;
-    if is_organiser {
+    let player = find(&mut tx, viewer.game_id, id).await?;
+    if !viewer.may_edit(player.is_moderator) {
+        return Err(ApiError::FORBIDDEN);
+    }
+    if player.is_organiser {
         return Err(ApiError::conflict("organiser_is_fixed"));
     }
     sqlx::query("DELETE FROM players WHERE id = ?")
@@ -197,23 +209,20 @@ pub async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Finds a player the viewer may change. Returns whether the player is a
-/// moderator and whether they are the organiser.
-async fn find_managed(
-    db: &mut SqliteConnection,
-    viewer: &Viewer,
-    id: i64,
-) -> ApiResult<(bool, bool)> {
-    let (is_moderator, is_organiser, added_by) = sqlx::query_as(
+#[derive(sqlx::FromRow)]
+struct PlayerRow {
+    is_moderator: bool,
+    is_organiser: bool,
+    added_by: Option<i64>,
+}
+
+async fn find(db: &mut SqliteConnection, game_id: i64, id: i64) -> ApiResult<PlayerRow> {
+    sqlx::query_as(
         "SELECT is_moderator, is_organiser, added_by FROM players WHERE id = ? AND game_id = ?",
     )
     .bind(id)
-    .bind(viewer.game_id)
+    .bind(game_id)
     .fetch_optional(db)
     .await?
-    .ok_or(ApiError::NOT_FOUND)?;
-    if !viewer.manages(added_by) {
-        return Err(ApiError::FORBIDDEN);
-    }
-    Ok((is_moderator, is_organiser))
+    .ok_or(ApiError::NOT_FOUND)
 }

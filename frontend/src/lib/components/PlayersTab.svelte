@@ -58,7 +58,6 @@
 		await run(() => api.deletePlayer(player.id));
 	}
 
-	const changeable = (player: Player) => editable && player.canManage;
 	const linkOf = (player: Player) => `${location.origin}/spel/${player.token}`;
 
 	async function copy(player: Player) {
@@ -126,7 +125,7 @@
 						</span>
 						{#if player.isOrganiser}
 							<span class="muted">{nl.players.organiser}</span>
-						{:else if changeable(player)}
+						{:else if editable && player.canSetRole}
 							<label class="row">
 								<input
 									type="checkbox"
@@ -140,7 +139,7 @@
 							<span class="muted">{nl.players.moderator}</span>
 						{/if}
 					</div>
-					{#if player.token || changeable(player)}
+					{#if player.token || (editable && player.canEdit)}
 						<div class="row">
 							{#if player.token}
 								<button onclick={() => copy(player)}>
@@ -150,7 +149,7 @@
 									<button onclick={() => share(player)}>{nl.players.shareLink}</button>
 								{/if}
 							{/if}
-							{#if changeable(player)}
+							{#if editable && player.canEdit}
 								<button
 									class="quiet"
 									onclick={() => (editing = { id: player.id, name: player.name })}
