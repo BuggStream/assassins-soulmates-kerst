@@ -230,8 +230,9 @@ export function createPixelScene(width: number, height: number): PixelScene {
 			let y = base - 3;
 			for (let layer = 0; layer < 3; layer++) {
 				const half = size - layer * 2;
-				const rows = Math.round(size * 0.8);
-				const reachOf = (row: number) => Math.max(1, Math.round(half * (1 - row / (rows + 1))));
+				// One more row at the very top, for a pointed tip.
+				const rows = Math.round(size * 0.8) + (layer === 2 ? 1 : 0);
+				const reachOf = (row: number) => Math.max(1, Math.round(half * (1 - row / rows)));
 				for (let row = 0; row < rows; row++) {
 					const reach = reachOf(row);
 					dot(TREE, x - reach, y - row - 1, reach * 2);
@@ -257,9 +258,6 @@ export function createPixelScene(width: number, height: number): PixelScene {
 				}
 				y -= Math.round(rows * 0.62);
 			}
-			const top = y - Math.round(size * 0.8) + Math.round(Math.round(size * 0.8) * 0.62) - 1;
-			dot(PALETTE.y, x - 1, top - 2, 2, 4);
-			dot(PALETTE.y, x - 2, top - 1, 4);
 		};
 
 		const house = (x: number) => {
