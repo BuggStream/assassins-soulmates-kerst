@@ -170,19 +170,33 @@ impl Circle {
     /// killer, the player simply stopped.
     ///
     /// Reports can come in late, so a killer may be reported out before their
-    /// own last kill is. Apart from that, the order stays as reported. Each
-    /// victim may occur only once.
+    /// own last kill is. Such a kill goes right before the killer's own
+    /// elimination, and the rest stays in the order of the reports. Each victim
+    /// may occur only once.
     pub fn possible_order(&self, eliminations: &[Report]) -> Option<Vec<Report>> {
         let mut left = eliminations.to_vec();
         let mut ordered = Vec::with_capacity(left.len());
         let mut out = HashSet::new();
-        // Replaying a report never blocks another one, so any order that works is fine.
         while !left.is_empty() {
-            let next = left.iter().position(|&(victim, killer)| {
-                let has_kills_left = left.iter().any(|&(_, k)| k == Some(victim));
-                let fits = killer.is_none() || killer == self.card_holder(victim, &out);
-                !has_kills_left && fits
-            })?;
+            // The oldest report comes next, or else what must have happened before it.
+            let mut next = 0;
+            let mut steps = 0;
+            loop {
+                let (victim, killer) = left[next];
+                let holder = self.card_holder(victim, &out);
+                next = if let Some(own_kill) = left.iter().position(|r| r.1 == Some(victim)) {
+                    own_kill
+                } else if killer.is_none() || killer == holder {
+                    break;
+                } else {
+                    // Whoever stands between the killer and the victim went first.
+                    left.iter().position(|r| Some(r.0) == holder)?
+                };
+                steps += 1;
+                if steps > left.len() {
+                    return None; // They all wait for each other.
+                }
+            }
             let report = left.remove(next);
             out.insert(report.0);
             ordered.push(report);
@@ -420,6 +434,30 @@ mod tests {
             }) += 1;
         }
         assert!(possible > 2000 && impossible > 2000);
+    }
+
+    #[test]
+    fn a_late_report_goes_right_before_the_end_of_its_killer() {
+        let circle = Circle::new((0..8).map(|i| (i, (i + 1) % 8)));
+        let order = |reports: &[Report]| circle.possible_order(reports).unwrap();
+
+        // That 1 caught 2 is only reported when 4 and 5 are out as well.
+        let (first, second) = ((1, Some(0)), (4, Some(3)));
+        let (third, late) = ((5, Some(3)), (2, Some(1)));
+        assert_eq!(
+            order(&[first, second, third, late]),
+            [late, first, second, third]
+        );
+        // The same for a whole series, of which each needs the one before it.
+        let later = (3, Some(1));
+        let stopped = (6, None);
+        assert_eq!(
+            order(&[stopped, first, late, later]),
+            [stopped, late, later, first]
+        );
+        // Without late reports nothing moves.
+        let on_time = [second, late, stopped, first];
+        assert_eq!(order(&on_time), on_time);
     }
 
     #[test]

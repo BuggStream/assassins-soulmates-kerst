@@ -170,6 +170,12 @@
 				})
 	);
 
+	/** The shift is a percentage of the size of the label itself. */
+	function placeLabel(fraction: number) {
+		const { x, y, towards } = circle.labelAt(fraction);
+		return { x, y, shift: { x: (towards.x - 1) * 50, y: (towards.y - 1) * 50 } };
+	}
+
 	const players = $derived(
 		width === 0
 			? []
@@ -177,7 +183,7 @@
 					name: player.name,
 					place,
 					spot: circle.at(fractions.current[place]),
-					label: circle.labelAt(fractions.current[place]),
+					label: placeLabel(fractions.current[place]),
 					gone: !ring.includes(place),
 					hunter: place === hunt?.hunter,
 					// Whoever is left alone is their own hunter.
@@ -255,7 +261,7 @@
 						aria-hidden="true"
 						style:left="{label.x}px"
 						style:top="{label.y}px"
-						style:translate="{(label.towards.x - 1) * 50}% {(label.towards.y - 1) * 50}%"
+						style:transform="translate({label.shift.x}%, {label.shift.y}%)"
 						style:font-size="{size.scale}em"
 						style:max-width="{labelSize(size).width}px"
 					>
@@ -277,11 +283,14 @@
 						{#if scene.kind === 'stop'}
 							<p class="who">{nl.replay.stop(name(hunt.victim))}</p>
 							<p class="note">{nl.replay.unused}</p>
+						{:else if hunt.hunter === undefined}
+							<p class="who">
+								{nl.replay.target} <span class="target">{name(hunt.victim)}</span>
+							</p>
+							<p class="note">{nl.replay.swapped}</p>
 						{:else if hunt.hunter === hunt.victim}
 							<p class="who">{nl.replay.survived(name(hunt.victim))}</p>
-							<p class="note">
-								{scene.kind === 'swap' ? nl.replay.swapped : nl.replay.unused}
-							</p>
+							<p class="note">{nl.replay.unused}</p>
 						{:else}
 							<p class="who">
 								{name(hunt.hunter)}
@@ -289,7 +298,6 @@
 								<span class="target">{name(hunt.victim)}</span>
 							</p>
 							{#if scene.kind === 'unfinished'}<p class="note">{nl.replay.stillOpen}</p>{/if}
-							{#if scene.kind === 'swap'}<p class="note">{nl.replay.swapped}</p>{/if}
 						{/if}
 						<div class={['mission', { swapped: scene.kind === 'swap' }]}>
 							<p>{hunt.mission}</p>
@@ -353,7 +361,9 @@
 
 	.stage {
 		position: relative;
-		/* Everything above and below the replay on a screen it has to fit on. */
+		/* Everything above and below the replay on a screen it has to fit on. Older
+		   browsers only know vh. */
+		height: max(24em, calc(100vh - var(--scene-height, 0px) - 11.5em));
 		height: max(24em, calc(100dvh - var(--scene-height, 0px) - 11.5em));
 		overflow: hidden;
 	}

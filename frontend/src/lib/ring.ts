@@ -9,8 +9,10 @@
 export function spread(rings: number[][], players: number): number[][] {
 	let places = Array.from({ length: players }, (_, player) => player / players);
 	return rings.map((ring) => {
+		// A copy, because every scene has places of its own.
+		places = [...places];
 		if (ring.length === 1) {
-			places = places.with(ring[0], Math.round(places[ring[0]]));
+			places[ring[0]] = Math.round(places[ring[0]]);
 			return places;
 		}
 		const least =
@@ -18,7 +20,6 @@ export function spread(rings: number[][], players: number): number[][] {
 			(ring.length || 1);
 		const mirrored = 2 * ring.length;
 		const shift = Math.round(least * mirrored) / mirrored;
-		places = [...places];
 		ring.forEach((player, rank) => (places[player] = shift + rank / ring.length));
 		return places;
 	});

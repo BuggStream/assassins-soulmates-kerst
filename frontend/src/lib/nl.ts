@@ -219,7 +219,7 @@ export const nl = {
 	manage: {
 		copyTitle: 'Nieuw spel op basis van dit spel',
 		copyHint:
-			'Maak een kopie met dezelfde spelers, moderators en missies. In de kopie kun je alles weer aanpassen en opnieuw loten. Dit spel blijft gewoon bestaan. Is dit spel al afgelopen? Dan heeft iedereen de missies op het scorebord kunnen zien.',
+			'Maak een kopie met dezelfde spelers, moderators en missies. In de kopie kun je alles weer aanpassen en opnieuw loten. Dit spel blijft gewoon bestaan. Let op: zodra dit spel is afgelopen, staan de missies ervan op het scorebord. Iedereen met die link kan ze dan lezen, ook als de kopie nog bezig is.',
 		copyOrganiser: 'Jij wordt de organisator van de kopie.',
 		copyLinks: 'De kopie heeft nieuwe links, ook voor jou. Bewaar die van jou meteen.',
 		copyName: 'Naam van het nieuwe spel',
@@ -268,6 +268,7 @@ export const nl = {
 		arrows: 'Elke pijl wijst naar een doelwit.',
 		step: (n: number, total: number) => `Stap ${n} van ${total}`,
 		hunts: 'jaagde op',
+		target: 'Doelwit:',
 		out: 'Uitgeschakeld',
 		stop: (name: string) => `${name} stopte ermee`,
 		stopped: 'Gestopt',

@@ -155,7 +155,7 @@ Preferably have someone who isn't playing do steps 6 and 7, since the PDF contai
 
 **Someone drops out before the evening:** the organiser can undo the draw. This discards all codes and reported eliminations, so cards already printed become invalid.
 
-**Playing again:** any moderator can copy a started or finished game under a new name, and becomes the organiser of the copy. The previous organiser stays a moderator. Players and missions come along and can be edited again. If the first game is over, its dashboard has shown those missions to everybody, so replace them where that matters. The copy has new links for everyone, which its organiser shares.
+**Playing again:** any moderator can copy a started or finished game under a new name, and becomes the organiser of the copy. The previous organiser stays a moderator. Players and missions come along and can be edited again. As soon as the first game is over, its dashboard shows those missions to everybody with the link, also while the copy is still being played. Replace them where that matters. The copy has new links for everyone, which its organiser shares.
 
 **Several games at once:** the home page lists the games and dashboards you opened before, newest first. Click the title at the top of any page to get there, also on the dashboard. On a shared TV, anyone can then open the links in that browser's list. The list is stored only in your browser, which may clear it, so keep your links somewhere else too.
 
@@ -180,7 +180,7 @@ Players who are not moderators only see the dashboard. When the game is over, it
 - A moderator who is the target of a swapped mission may get a general mission they recognise if there is no personal spare left.
 - The check on eliminations can confirm a guess about who hunts whom. So can reporting that someone stopped and undoing it, which briefly shows who inherits their card. Moderators are trusted not to use it that way.
 - After 10 wrong passwords within a minute, a visitor has to wait a minute before creating a new game. Existing games keep working. The admin password has the same limit of its own. After 1000 wrong ones within a minute from all visitors together, everybody has to wait.
-- The replay follows the draw. When a kill was reported late, it can appear in a different order than it was reported in.
+- The replay follows the draw. A kill that was reported after its killer was out appears right before that killer's own elimination.
 - There can be 100 games at a time. Delete old ones in the admin panel.
 - Cards are made for one game at a time. A second PDF waits for the first, which takes seconds at most.
 

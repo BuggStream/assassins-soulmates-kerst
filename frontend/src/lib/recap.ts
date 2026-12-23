@@ -4,7 +4,8 @@ import type { Recap } from './types.ts';
 
 /** Players are given by their place in the circle, like in {@link Recap}. */
 interface Hunt {
-	hunter: number;
+	/** Unknown for a swapped mission: whoever had it may have been caught since. */
+	hunter?: number;
 	victim: number;
 	mission: string;
 	/** Which elimination this is part of. Missing for what is still in play at the end. */
@@ -19,9 +20,9 @@ export type Scene = {
 	/** A mission that turned out too hard. The one it was swapped for comes next. */
 	| ({ kind: 'swap' } & Hunt)
 	/** The victim is out at the end of these two. */
-	| ({ kind: 'kill' | 'stop' } & Hunt)
+	| ({ kind: 'kill' | 'stop'; hunter: number } & Hunt)
 	/** A mission still in play at the end. Whoever is left alone is their own hunter. */
-	| ({ kind: 'unfinished' } & Hunt)
+	| ({ kind: 'unfinished'; hunter: number } & Hunt)
 );
 
 export function makeScenes(recap: Recap): Scene[] {
@@ -31,8 +32,9 @@ export function makeScenes(recap: Recap): Scene[] {
 		const hunter = ring[(ring.indexOf(victim) + ring.length - 1) % ring.length];
 		const { missions } = recap.circle[victim];
 		missions.forEach((mission, index) => {
+			const hunt = { ring, victim, mission, step };
 			const last = index === missions.length - 1;
-			scenes.push({ kind: last ? kind : 'swap', ring, hunter, victim, mission, step });
+			scenes.push(last ? { kind, hunter, ...hunt } : { kind: 'swap', ...hunt });
 		});
 	};
 
@@ -132,9 +134,10 @@ export function makeAwards({ circle, steps }: Recap): Award[] {
 	const half = (circle.length - 1) / 2;
 	const gone = new Set(steps.map(({ victim }) => victim));
 	const quietSurvivors = everyone.filter((player) => !gone.has(player) && score(player) === 0);
-	const lastQuiet = steps.findLastIndex(
-		({ victim, killer }) => killer !== null && score(victim) === 0
-	);
+	// Not findLastIndex, which the browsers of many TVs don't have.
+	const lastQuiet = steps
+		.map(({ victim, killer }) => killer !== null && score(victim) === 0)
+		.lastIndexOf(true);
 	if (quietSurvivors.length > 0) {
 		if (steps.length >= half) give('quiet', quietSurvivors);
 	} else if (lastQuiet >= half) {

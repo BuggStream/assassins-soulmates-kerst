@@ -39,11 +39,12 @@ test('scenes follow the circle until one player is left', () => {
 		scenes.map((s) => s.ring),
 		[[0, 1, 2, 3], [0, 1, 2, 3], [0, 1, 2, 3], [0, 1, 2, 3], [0, 2, 3], [0, 3], [3], [3], [3]]
 	);
-	const first = { step: 1, ring: [0, 1, 2, 3], hunter: 0, victim: 1 };
+	// Somebody else may have swapped these, so they don't name a hunter.
+	const first = { step: 1, ring: [0, 1, 2, 3], victim: 1 };
 	assert.deepEqual(scenes.slice(1, 4), [
 		{ kind: 'swap', mission: '1-0', ...first },
 		{ kind: 'swap', mission: '1-1', ...first },
-		{ kind: 'kill', mission: '1-last', ...first }
+		{ kind: 'kill', mission: '1-last', hunter: 0, ...first }
 	]);
 	// Player 0 took over the card about 2, who then stopped.
 	const stop = scenes[4];
