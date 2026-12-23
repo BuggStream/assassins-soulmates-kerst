@@ -131,8 +131,8 @@ docker compose stop && tar -C ../kerst-backup-<date> --owner=10001 --group=10001
 ## Organising a game
 
 1. **Create the game** with the shared password. You become the organiser, a moderator and a player. Save your own link; it cannot be recovered without it.
-2. **Add the players**, one by one or as a comma-separated list, and make at least one other person a moderator. Names must be unique, because the cards show only a name. Moderators can do this too, but can only give the moderator role to players they added.
-3. **Send each moderator their own link** privately. You can do this for everyone, and a moderator for the players they added. Links are personal: they decide which missions stay hidden.
+2. **Add the players**, one by one or as a comma-separated list, and make at least one other person a moderator. Names must be unique, because the cards show only a name. Moderators can help to add players, but only you decide who is a moderator.
+3. **Send each moderator their own link** privately. Links are personal: they decide which missions stay hidden.
 4. **Write missions** together. Aim for at least two personal missions per moderator and some extra general ones, so there are spares to swap in.
 5. **Start** once the checklist is complete. Any moderator can do this. Players and missions are then locked.
 6. **Print the PDF**: A4, double-sided, **flip on long edge**, at **100% scale** (not "fit to page"). Print the first two pages as a test and check that front and back line up and carry the same code.
@@ -151,7 +151,7 @@ Preferably have someone who isn't playing do steps 6 and 7, since the PDF contai
 
 **Someone drops out before the evening:** the organiser can undo the draw. This discards all codes and reported eliminations, so cards already printed become invalid.
 
-**Playing again:** any moderator can copy a started or finished game under a new name, and becomes the organiser of the copy. The previous organiser stays a moderator. Players and missions come along and can be edited again. The copy has new links for everyone, which its organiser shares. Players in the copy count as added by its organiser.
+**Playing again:** any moderator can copy a started or finished game under a new name, and becomes the organiser of the copy. The previous organiser stays a moderator. Players and missions come along and can be edited again. The copy has new links for everyone, which its organiser shares.
 
 **Several games at once:** the home page lists the games and dashboards you opened before, newest first. Click the title at the top of any page to get there, also on the dashboard. On a shared TV, anyone can then open the links in that browser's list. The list is stored only in your browser, which may clear it, so keep your links somewhere else too.
 
@@ -164,17 +164,15 @@ Preferably have someone who isn't playing do steps 6 and 7, since the PDF contai
 | Start, download the PDF, swap, report eliminations | Yes | Yes |
 | Name and code list after the start | Yes | Yes |
 | Copy the game after the start | Yes | Yes |
-| Add players before the start | Yes | Yes |
-| Rename or remove players before the start | Everyone except moderators | Everyone, but cannot remove themselves |
-| Give or take the moderator role, see moderator links | Only for players they added | Everyone |
-| Rename the game, undo the draw | No | Yes |
+| Add, rename and remove players before the start | Yes, except moderators | Yes |
+| Choose moderators, see all links, rename the game, undo the draw | No | Yes |
 
 Players who are not moderators only see the dashboard. Whoever has the admin password sees everything in every game, and can open it as its organiser.
 
 ## Known limits
 
 - Any moderator can download the PDF, which reveals everything.
-- The organiser has all moderator links, and could open someone else's view. This includes a moderator who made a copy, which has the same missions. A moderator can do the same with the link of a player they added and made a moderator.
+- The organiser has all moderator links, and could open someone else's view. This includes a moderator who made a copy, which has the same missions.
 - A moderator who is the target of a swapped mission may get a general mission they recognise if there is no personal spare left.
 - The check on eliminations can confirm a guess about who hunts whom. So can reporting that someone stopped and undoing it, which briefly shows who inherits their card. Moderators are trusted not to use it that way.
 - After 10 wrong passwords within a minute, a visitor has to wait a minute before creating a new game. Existing games keep working. The admin password has the same limit of its own. After 1000 wrong ones within a minute from all visitors together, everybody has to wait.

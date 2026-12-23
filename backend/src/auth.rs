@@ -30,19 +30,6 @@ impl Viewer {
             Err(ApiError::FORBIDDEN)
         }
     }
-
-    /// Whether the viewer may rename or remove a player. Only the organiser may
-    /// do that to moderators.
-    pub fn may_edit(&self, is_moderator: bool) -> bool {
-        self.is_organiser || !is_moderator
-    }
-
-    /// Whether the viewer may give or take a player's moderator role and share
-    /// their link: the organiser everybody's, other moderators those of players
-    /// they added.
-    pub fn may_set_role(&self, added_by: Option<i64>) -> bool {
-        self.is_organiser || added_by == Some(self.id)
-    }
 }
 
 impl FromRequestParts<AppState> for Viewer {

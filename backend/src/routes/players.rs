@@ -64,22 +64,21 @@ pub async fn create(
     viewer: Viewer,
     Json(body): Json<NewPlayer>,
 ) -> ApiResult<StatusCode> {
+    if body.is_moderator {
+        viewer.require_organiser()?;
+    }
     let name = input::player_name(&body.name)?;
 
     let mut tx = state.db.begin().await?;
     require_setup(&mut tx, viewer.game_id).await?;
     require_free_name(&mut tx, viewer.game_id, &name, None).await?;
-    sqlx::query(
-        "INSERT INTO players (game_id, name, is_moderator, token, added_by)
-         VALUES (?, ?, ?, ?, ?)",
-    )
-    .bind(viewer.game_id)
-    .bind(name)
-    .bind(body.is_moderator)
-    .bind(body.is_moderator.then(new_token))
-    .bind(viewer.id)
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query("INSERT INTO players (game_id, name, is_moderator, token) VALUES (?, ?, ?, ?)")
+        .bind(viewer.game_id)
+        .bind(name)
+        .bind(body.is_moderator)
+        .bind(body.is_moderator.then(new_token))
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(StatusCode::CREATED)
 }
@@ -129,10 +128,9 @@ pub async fn import(
         if taken.len() > MAX_PLAYERS {
             return Err(ApiError::conflict("too_many_players"));
         }
-        sqlx::query("INSERT INTO players (game_id, name, added_by) VALUES (?, ?, ?)")
+        sqlx::query("INSERT INTO players (game_id, name) VALUES (?, ?)")
             .bind(viewer.game_id)
             .bind(name)
-            .bind(viewer.id)
             .execute(&mut *tx)
             .await?;
         added += 1;
@@ -142,21 +140,22 @@ pub async fn import(
 }
 
 /// Renames a player, or gives or takes the moderator role. Taking it revokes
-/// the link; giving it again creates a new one.
+/// the link; giving it again creates a new one. The role is up to the organiser.
 pub async fn update(
     State(state): State<AppState>,
     viewer: Viewer,
     Path(id): Path<i64>,
     Json(body): Json<PlayerChange>,
 ) -> ApiResult<StatusCode> {
+    if body.is_moderator.is_some() {
+        viewer.require_organiser()?;
+    }
+
     let mut tx = state.db.begin().await?;
     require_setup(&mut tx, viewer.game_id).await?;
-    let player = find(&mut tx, viewer.game_id, id).await?;
+    let (was_moderator, is_organiser) = find_editable(&mut tx, &viewer, id).await?;
 
     if let Some(name) = body.name {
-        if !viewer.may_edit(player.is_moderator) {
-            return Err(ApiError::FORBIDDEN);
-        }
         let name = input::player_name(&name)?;
         require_free_name(&mut tx, viewer.game_id, &name, Some(id)).await?;
         sqlx::query("UPDATE players SET name = ? WHERE id = ?")
@@ -165,22 +164,16 @@ pub async fn update(
             .execute(&mut *tx)
             .await?;
     }
-    if let Some(is_moderator) = body.is_moderator {
-        if !viewer.may_set_role(player.added_by) {
-            return Err(ApiError::FORBIDDEN);
-        }
-        if player.is_organiser && !is_moderator {
+    if let Some(is_moderator) = body.is_moderator.filter(|new| *new != was_moderator) {
+        if is_organiser {
             return Err(ApiError::conflict("organiser_is_fixed"));
         }
-        // Ticking the box twice must not replace a link that was already shared.
-        if is_moderator != player.is_moderator {
-            sqlx::query("UPDATE players SET is_moderator = ?, token = ? WHERE id = ?")
-                .bind(is_moderator)
-                .bind(is_moderator.then(new_token))
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-        }
+        sqlx::query("UPDATE players SET is_moderator = ?, token = ? WHERE id = ?")
+            .bind(is_moderator)
+            .bind(is_moderator.then(new_token))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
     }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -194,11 +187,8 @@ pub async fn delete(
 ) -> ApiResult<StatusCode> {
     let mut tx = state.db.begin().await?;
     require_setup(&mut tx, viewer.game_id).await?;
-    let player = find(&mut tx, viewer.game_id, id).await?;
-    if !viewer.may_edit(player.is_moderator) {
-        return Err(ApiError::FORBIDDEN);
-    }
-    if player.is_organiser {
+    let (_, is_organiser) = find_editable(&mut tx, &viewer, id).await?;
+    if is_organiser {
         return Err(ApiError::conflict("organiser_is_fixed"));
     }
     sqlx::query("DELETE FROM players WHERE id = ?")
@@ -209,20 +199,24 @@ pub async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(sqlx::FromRow)]
-struct PlayerRow {
-    is_moderator: bool,
-    is_organiser: bool,
-    added_by: Option<i64>,
-}
-
-async fn find(db: &mut SqliteConnection, game_id: i64, id: i64) -> ApiResult<PlayerRow> {
-    sqlx::query_as(
-        "SELECT is_moderator, is_organiser, added_by FROM players WHERE id = ? AND game_id = ?",
+/// Finds a player the viewer may rename or remove. Only the organiser may do
+/// that to moderators. Returns whether the player is a moderator and whether
+/// they are the organiser.
+async fn find_editable(
+    db: &mut SqliteConnection,
+    viewer: &Viewer,
+    id: i64,
+) -> ApiResult<(bool, bool)> {
+    let (is_moderator, is_organiser) = sqlx::query_as(
+        "SELECT is_moderator, is_organiser FROM players WHERE id = ? AND game_id = ?",
     )
     .bind(id)
-    .bind(game_id)
+    .bind(viewer.game_id)
     .fetch_optional(db)
     .await?
-    .ok_or(ApiError::NOT_FOUND)
+    .ok_or(ApiError::NOT_FOUND)?;
+    if is_moderator {
+        viewer.require_organiser()?;
+    }
+    Ok((is_moderator, is_organiser))
 }

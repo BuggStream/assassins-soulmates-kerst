@@ -333,48 +333,43 @@ async fn oversized_requests_are_refused() {
 }
 
 #[tokio::test]
-async fn moderators_rename_and_remove_everyone_except_moderators() {
+async fn moderators_manage_ordinary_players() {
     let game = Game::new().await;
-    let view = game.app.view(&game.bram).await;
-    for (name, can_edit) in [
-        ("Anna", false),
-        ("Bram", false),
-        ("Cees", true),
-        ("Daan", true),
-    ] {
-        assert_eq!(player(&view, name)["canEdit"], can_edit, "{name}");
-        assert_eq!(player(&view, name)["canSetRole"], false, "{name}");
-        assert!(player(&view, name).get("token").is_none());
-    }
-
+    let named = |name: &str| json!({ "name": name });
     let path = async |name: &str| format!("/players/{}", game.id(name).await);
-    let rename = |name: &str| json!({ "name": name });
-    // The role stays with the organiser, also combined with an allowed change.
-    let promote = json!({ "name": "Kees", "isModerator": true });
+
     game.app
-        .patch(&path("Cees").await, &game.bram, promote)
+        .post("/players", &game.bram, named("Eva"))
         .await
-        .fails(StatusCode::FORBIDDEN, "organiser_only");
-    for name in ["Anna", "Bram"] {
+        .ok();
+    let cees = path("Cees").await;
+    game.app.patch(&cees, &game.bram, named("Kees")).await.ok();
+    let daan = path("Daan").await;
+    game.app.delete(&daan, &game.bram).await.ok();
+    let view = game.app.view(&game.anna).await;
+    assert_eq!(names(&view["players"]), ["Anna", "Bram", "Eva", "Kees"]);
+
+    // Not other moderators, nor themselves.
+    game.app
+        .post(
+            "/players",
+            &game.anna,
+            json!({ "name": "Fien", "isModerator": true }),
+        )
+        .await
+        .ok();
+    for name in ["Anna", "Bram", "Fien"] {
         let path = path(name).await;
         for reply in [
-            game.app.patch(&path, &game.bram, rename("Eva")).await,
+            game.app.patch(&path, &game.bram, named("Gijs")).await,
             game.app.delete(&path, &game.bram).await,
         ] {
             reply.fails(StatusCode::FORBIDDEN, "organiser_only");
         }
     }
 
-    // Anna added both of these.
-    let cees = path("Cees").await;
-    game.app.patch(&cees, &game.bram, rename("Kees")).await.ok();
-    let daan = path("Daan").await;
-    game.app.delete(&daan, &game.bram).await.ok();
-    let view = game.app.view(&game.anna).await;
-    assert_eq!(names(&view["players"]), ["Anna", "Bram", "Kees"]);
-
     game.app
-        .post("/players", &game.anna, rename("kees"))
+        .post("/players", &game.anna, named("kees"))
         .await
         .fails(StatusCode::CONFLICT, "name_taken");
     let anna = path("Anna").await;
@@ -382,81 +377,49 @@ async fn moderators_rename_and_remove_everyone_except_moderators() {
         .delete(&anna, &game.anna)
         .await
         .fails(StatusCode::CONFLICT, "organiser_is_fixed");
-    game.app
-        .patch(&anna, &game.anna, json!({ "isModerator": false }))
-        .await
-        .fails(StatusCode::CONFLICT, "organiser_is_fixed");
 }
 
 #[tokio::test]
-async fn moderators_give_the_role_to_players_they_added() {
+async fn only_the_organiser_gives_the_role_and_sees_links() {
     let game = Game::new().await;
-    let role = |is_moderator: bool| json!({ "isModerator": is_moderator });
+    // Also not to a player Bram added.
     game.app
         .post("/players", &game.bram, json!({ "name": "Eva" }))
         .await
         .ok();
-    let eva_path = format!("/players/{}", game.id("Eva").await);
-    game.app.patch(&eva_path, &game.bram, role(true)).await.ok();
-
-    // Bram gets Eva's link to share, and still nobody else's.
-    let view = game.app.view(&game.bram).await;
-    let eva = player(&view, "Eva")["token"].as_str().unwrap().to_owned();
-    let players = view["players"].as_array().unwrap();
-    assert_eq!(players.iter().filter(|p| p["token"].is_string()).count(), 1);
-    assert_eq!(player(&view, "Eva")["canSetRole"], true);
-    assert_eq!(
-        player(&game.app.view(&game.anna).await, "Eva")["token"],
-        eva
-    );
-    // Doing it twice keeps the link that Bram may have shared already.
-    game.app.patch(&eva_path, &game.bram, role(true)).await.ok();
-    game.app.get("/game", &eva).await.ok();
-
-    // Eva can do the same, but has no say over Bram.
+    let before = game.app.view(&game.anna).await;
     game.app
         .post(
             "/players",
-            &eva,
-            json!({ "name": "Gijs", "isModerator": true }),
+            &game.bram,
+            json!({ "name": "Fien", "isModerator": true }),
         )
         .await
-        .ok();
-    let view = game.app.view(&eva).await;
-    assert!(player(&view, "Gijs")["token"].is_string());
-    assert!(player(&view, "Bram").get("token").is_none());
-    let bram_view = game.app.view(&game.bram).await;
-    assert!(player(&bram_view, "Gijs").get("token").is_none());
-    let bram = format!("/players/{}", game.id("Bram").await);
-    let gijs = format!("/players/{}", game.id("Gijs").await);
-    for (path, token) in [(&bram, &eva), (&gijs, &game.bram)] {
-        game.app
-            .patch(path, token, role(false))
-            .await
-            .fails(StatusCode::FORBIDDEN, "organiser_only");
+        .fails(StatusCode::FORBIDDEN, "organiser_only");
+    for name in ["Anna", "Bram", "Cees", "Eva"] {
+        let path = format!("/players/{}", game.id(name).await);
+        for is_moderator in [true, false] {
+            // An allowed change along with it doesn't go through either.
+            let body = json!({ "name": "Gijs", "isModerator": is_moderator });
+            game.app
+                .patch(&path, &game.bram, body)
+                .await
+                .fails(StatusCode::FORBIDDEN, "organiser_only");
+        }
     }
+    assert_eq!(game.app.view(&game.anna).await, before);
 
-    // A moderator can be removed only after taking the role back.
+    let eva = format!("/players/{}", game.id("Eva").await);
     game.app
-        .delete(&eva_path, &game.bram)
-        .await
-        .fails(StatusCode::FORBIDDEN, "organiser_only");
-    game.app
-        .patch(&eva_path, &game.bram, role(false))
+        .patch(&eva, &game.anna, json!({ "isModerator": true }))
         .await
         .ok();
-    game.app
-        .get("/game", &eva)
-        .await
-        .fails(StatusCode::UNAUTHORIZED, "invalid_link");
-    game.app.delete(&eva_path, &game.bram).await.ok();
-
-    // Without Eva, only the organiser decides about the moderator she added.
-    game.app
-        .patch(&gijs, &game.bram, role(false))
-        .await
-        .fails(StatusCode::FORBIDDEN, "organiser_only");
-    game.app.delete(&gijs, &game.anna).await.ok();
+    let for_anna = game.app.view(&game.anna).await;
+    assert!(player(&for_anna, "Eva")["token"].is_string());
+    let for_bram = game.app.view(&game.bram).await;
+    for p in for_bram["players"].as_array().unwrap() {
+        assert!(p.get("token").is_none());
+    }
 }
 
 #[tokio::test]
@@ -464,16 +427,15 @@ async fn moderators_cannot_change_players_after_the_start() {
     let game = Game::new().await;
     game.fill().await;
     game.start().await;
+    let cees = format!("/players/{}", game.id("Cees").await);
+    let eva = json!({ "name": "Eva" });
     for reply in [
-        game.app
-            .post("/players", &game.bram, json!({ "name": "Eva" }))
-            .await,
+        game.app.post("/players", &game.bram, eva.clone()).await,
         game.app
             .post("/players/import", &game.bram, json!({ "names": ["Eva"] }))
             .await,
-        game.app
-            .delete(&format!("/players/{}", game.id("Cees").await), &game.bram)
-            .await,
+        game.app.patch(&cees, &game.bram, eva).await,
+        game.app.delete(&cees, &game.bram).await,
     ] {
         reply.fails(StatusCode::CONFLICT, "already_started");
     }
@@ -1189,15 +1151,9 @@ async fn a_moderator_who_copies_a_game_becomes_the_organiser_of_the_copy() {
     assert_eq!(organisers.filter(|p| p["isOrganiser"] == true).count(), 1);
 
     // The old organiser is an ordinary moderator there, with a link to share.
-    // Having added everybody to the old game gives no access to their links.
     let anna = player(&new, "Anna");
     assert_eq!(anna["isModerator"], true);
     let anna = anna["token"].as_str().unwrap();
-    let for_anna = game.app.view(anna).await;
-    for p in for_anna["players"].as_array().unwrap() {
-        assert!(p.get("token").is_none());
-        assert_eq!(p["canSetRole"], false);
-    }
     let rename = json!({ "name": "x" });
     game.app
         .patch("/game", anna, rename.clone())
@@ -1246,11 +1202,10 @@ async fn importing_players_skips_duplicates_and_is_all_or_nothing() {
             .post("/players/import", token, json!({ "names": names }))
             .await
     };
+    // Moderators can do this too.
     import(&game.bram, json!(["Hugo"])).await.ok();
-    let hugo = player(&game.app.view(&game.bram).await, "Hugo").clone();
-    assert_eq!(hugo["canSetRole"], true);
-    let path = format!("/players/{}", hugo["id"]);
-    game.app.delete(&path, &game.bram).await.ok();
+    let hugo = format!("/players/{}", game.id("Hugo").await);
+    game.app.delete(&hugo, &game.bram).await.ok();
 
     let list = json!([
         " Eva ", "", "  ", "cees", "ZOË", "zoë", "Zoë", "CEES", "Gijs"

@@ -3,11 +3,7 @@ export interface Player {
 	name: string;
 	isModerator: boolean;
 	isOrganiser: boolean;
-	/** Whether you may rename or remove this player: never another moderator, unless you organise. */
-	canEdit: boolean;
-	/** Whether you may give or take the moderator role: only for players you added, unless you organise. */
-	canSetRole: boolean;
-	/** Only present for whoever may set the role. */
+	/** Only present for the organiser. */
 	token?: string;
 }
 
