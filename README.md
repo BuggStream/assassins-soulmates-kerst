@@ -97,7 +97,7 @@ Preferably have someone who isn't playing do steps 6 and 7, since the PDF contai
 
 **Playing again:** any moderator can copy a started or finished game under a new name, and becomes the organiser of the copy. The previous organiser stays a moderator. Players and missions come along and can be edited again. The copy has new links for everyone, which its organiser shares.
 
-**Several games at once:** the home page lists the games and dashboards you opened before, newest first. Click the title at the top of any page except the dashboard to get there. The list is stored only in your browser, which may clear it, so keep your links somewhere else too.
+**Several games at once:** the home page lists the games and dashboards you opened before, newest first. Click the title at the top of any page to get there, also on the dashboard. On a shared TV, anyone can then open the links in that browser's list. The list is stored only in your browser, which may clear it, so keep your links somewhere else too.
 
 ## Who sees what
 

@@ -72,7 +72,7 @@
 <main>
 	{#if board}
 		<header>
-			<p>{nl.brand}</p>
+			<p><a href="/">{nl.brand}</a></p>
 			<h1>{board.name}</h1>
 		</header>
 		{#if board.started}
@@ -161,6 +161,20 @@
 	header p {
 		color: #f08a91;
 		font: 1.1em/1.3 var(--display);
+	}
+
+	/* The margin takes back the padding, which is only there to make it easier to tap. */
+	header a {
+		display: inline-block;
+		margin-block: -0.5em;
+		padding-block: 0.5em;
+		color: inherit;
+		text-decoration: none;
+	}
+
+	header a:hover {
+		text-decoration: underline;
+		text-underline-offset: 4px;
 	}
 
 	h1 {
