@@ -57,6 +57,7 @@ export const nl = {
 		start: 'Starten',
 		play: 'Spel',
 		cards: 'Kaarten',
+		soulmates: 'Soulmates',
 		manage: 'Beheer'
 	},
 	tabsLabel: 'Onderdelen',
@@ -70,6 +71,13 @@ export const nl = {
 		notOrganiser:
 			'Jij kunt ook spelers toevoegen, wijzigen en verwijderen, behalve andere moderators. De organisator kiest wie moderator is.',
 		locked: 'Het spel is gestart, dus de spelers staan vast.',
+		lockedSoulmates:
+			'De soulmates zijn geloot, dus de spelers staan vast. Iemand die bij Soulmates helpt, kan die loting ongedaan maken.',
+		helpsHint:
+			'Vink ook aan welke moderators bij Soulmates helpen. Zij bedenken de codewoorden en zien wie bij wie hoort, dus dat spel spelen ze zelf niet mee.',
+		helps: 'Helpt bij Soulmates',
+		confirmStopHelping: (name: string) =>
+			`${name} speelt Soulmates dan zelf mee, maar heeft misschien al codewoorden gezien. Doorgaan?`,
 		newName: 'Naam van de speler',
 		add: 'Toevoegen',
 		importTitle: 'Meerdere spelers tegelijk toevoegen',
@@ -95,7 +103,9 @@ export const nl = {
 		confirmRemove: (name: string) =>
 			`${name} verwijderen? De missies over ${name} worden ook verwijderd.`,
 		confirmRevoke: (name: string) =>
-			`${name} is dan geen moderator meer en de link werkt niet meer. Doorgaan?`
+			`${name} is dan geen moderator meer en de link werkt niet meer. Doorgaan?`,
+		confirmRevokeHelper: (name: string) =>
+			`${name} is dan geen moderator meer en de link werkt niet meer. ${name} speelt ook Soulmates dan zelf mee, maar heeft misschien al codewoorden gezien. Doorgaan?`
 	},
 
 	missions: {
@@ -144,6 +154,80 @@ export const nl = {
 		confirm: 'Spel starten? Daarna staan de spelers en missies vast.',
 		done: 'klaar',
 		todo: 'nog niet klaar'
+	},
+
+	soulmates: {
+		secret:
+			'Alleen wie bij Soulmates helpt, ziet dit onderdeel. Andere moderators spelen mee, dus vertel ze niets.',
+		wordsTitle: (n: number) => count(n, 'codewoord', 'codewoorden'),
+		newWord: 'Nieuw codewoord',
+		wordHint:
+			'Kies woorden die je ongemerkt in een gesprek kunt gebruiken, maar die daar niet vanzelf al in voorkomen.',
+
+		drawTitle: 'Klaar om te loten?',
+		players: (have: number, need: number) => `Minstens ${need} spelers (nu ${have})`,
+		even: 'Een even aantal spelers',
+		odd: 'Laat de organisator één moderator meer of minder laten helpen, of zet hieronder iemand op afwezig.',
+		enoughWords: 'Een codewoord voor elk paar',
+		wordCount: (have: number, need: number) => `${have} bedacht, ${need} nodig`,
+		sparesHint:
+			'Bedenk liever een paar codewoorden extra. Die worden reserveparen, voor als er iemand niet komt opdagen.',
+		absentTitle: (n: number) => (n === 0 ? 'Is er iemand niet bij?' : `Niet bij: ${n}`),
+		absentHint: 'Wie afwezig is, doet niet mee met de loting van Soulmates.',
+		absent: 'Afwezig',
+		absentLabel: (name: string) => `${name} is afwezig`,
+		isAbsent: 'afwezig',
+		drawExplanation: (started: boolean) =>
+			'Bij de loting krijgt iedereen een soulmate en elk paar een codewoord. Daarna staan de codewoorden vast' +
+			(started ? '.' : ', en de spelers ook.'),
+		drawConfirm: 'Soulmates loten? Daarna kun je de kaarten printen.',
+		drawSubmit: 'Soulmates loten',
+
+		codesTitle: 'Wie krijgt welke kaart?',
+		codesHint:
+			'Deel de enveloppen uit volgens deze lijst. Vink aan wie er niet is, dan zie je wie daardoor geen soulmate meer heeft.',
+		alone: (names: string[]) =>
+			`${list(names)} ${names.length === 1 ? 'heeft' : 'hebben'} nu geen soulmate.`,
+		replaceHint:
+			'Je kunt ze twee aan twee een reservepaar geven. Vink eerst iedereen aan die er niet is.',
+		replaceSubmit: 'Reservekaarten geven',
+		replaceConfirm:
+			'Reservekaarten geven? De huidige kaarten van deze spelers vervallen. Dit kan niet ongedaan worden gemaakt.',
+		onlyOne: 'Er is niemand anders zonder soulmate. Dit kan wel:',
+		noSpares: 'Er zijn geen reserveparen meer. Dit kan wel:',
+		standIn: (name: string, code: string) =>
+			`Val zelf in als soulmate van ${name}, met kaart ${code}. Daar staat hetzelfde codewoord op.`,
+		withoutCard: 'geen kaart',
+		noCard: (name: string, spares: boolean) =>
+			spares
+				? `Val zelf in als soulmate van ${name}. Jullie krijgen dan samen een reservepaar.`
+				: `${name} was er niet bij de loting en heeft geen kaart. Meedoen kan pas na een nieuwe loting.`,
+		standInSubmit: 'Ik val in',
+		standInLabel: (name: string) => `Ik val in als soulmate van ${name}`,
+		standsIn: (helper: string, helperCode: string, name: string, code: string) =>
+			`${helper} valt in als soulmate van ${name}. ${name} heeft kaart ${code}, ${helper} heeft kaart ${helperCode}.`,
+		standInHint:
+			'Komt de echte soulmate toch nog? Haal dan het vinkje bij Afwezig weg en geef de kaart terug.',
+		stopStandIn: 'Stoppen met invallen',
+		stopStandInLabel: (helper: string, name: string) => `${helper} valt niet meer in voor ${name}`,
+		isStandIn: 'valt in',
+		replaced:
+			'Bij een pijl is de oude kaart vervallen. Neem die in en geef de envelop met de nieuwe code.',
+
+		printTitle: 'Kaarten printen',
+		printHow:
+			'Print op A4, dubbelzijdig, omslaan langs de lange zijde, op 100% (ware grootte). Schrijf de code van elke kaart op een envelop. Codes van Soulmates beginnen met S-. Houd de reserveparen apart.',
+		fileName: 'soulmateskaarten.pdf',
+
+		pairsTitle: 'Wie hoort bij wie?',
+		pairsHint:
+			'Hiermee kijk je de antwoordformulieren na. Lees de paren voor als alle formulieren binnen zijn.',
+		sparesTitle: (n: number) => `Reserveparen (${n})`,
+		sparesDrawnHint: 'Deze kaarten zitten ook in de pdf. Deel ze niet uit bij de start.',
+
+		undoTitle: 'Loting van Soulmates ongedaan maken',
+		undoWarning:
+			'Alle codes en paren vervallen, en al geprinte kaarten van Soulmates zijn niet meer geldig. De codewoorden blijven staan. Aan Assassins verandert niets.'
 	},
 
 	play: {
@@ -220,6 +304,9 @@ export const nl = {
 		copyTitle: 'Nieuw spel op basis van dit spel',
 		copyHint:
 			'Maak een kopie met dezelfde spelers, moderators en missies. In de kopie kun je alles weer aanpassen en opnieuw loten. Dit spel blijft gewoon bestaan. Let op: zodra dit spel is afgelopen, staan de missies ervan op het scorebord. Iedereen met die link kan ze dan lezen, ook als de kopie nog bezig is.',
+		copyCodewords: 'De codewoorden van Soulmates gaan ook mee.',
+		copyNoCodewords:
+			'De codewoorden van Soulmates gaan niet mee, want jij mag ze niet zien. Wil je ze houden? Laat dan iemand die bij Soulmates helpt de kopie maken.',
 		copyOrganiser: 'Jij wordt de organisator van de kopie.',
 		copyLinks: 'De kopie heeft nieuwe links, ook voor jou. Bewaar die van jou meteen.',
 		copyName: 'Naam van het nieuwe spel',
@@ -227,6 +314,8 @@ export const nl = {
 		reopenTitle: 'Loting ongedaan maken',
 		reopenWarning:
 			'Hiermee kun je spelers en missies in dit spel weer aanpassen. Alle codes en gemelde uitschakelingen vervallen, en al geprinte kaarten zijn niet meer geldig.',
+		reopenSoulmates:
+			'De soulmates blijven geloot. Daardoor blijven de spelers vaststaan, tot iemand die bij Soulmates helpt ook die loting ongedaan maakt.',
 		reopenConfirm: (name: string) => `Typ "${name}" om te bevestigen`,
 		reopenSubmit: 'Loting ongedaan maken'
 	},
@@ -342,6 +431,7 @@ export const nl = {
 		admin_disabled: 'Het beheer staat uit. Stel op de server eerst een ADMIN_PASSWORD in.',
 		logged_out: 'Je bent niet meer ingelogd. Vul het wachtwoord opnieuw in.',
 		too_many_attempts: 'Te veel pogingen. Wacht een minuut en probeer het opnieuw.',
+		helpers_only: 'Alleen moderators die bij Soulmates helpen, kunnen dit doen.',
 		name_empty: 'Vul een naam in.',
 		name_too_long: 'Deze naam is te lang (maximaal 40 tekens).',
 		name_taken: 'Deze naam is al in gebruik. Voeg bijvoorbeeld een achternaam toe.',
@@ -360,6 +450,17 @@ export const nl = {
 		too_many_missions: 'Er kunnen geen missies meer bij.',
 		too_many_games:
 			'Er staan te veel spellen op deze server. Vraag de beheerder om oude spellen te verwijderen.',
+		codeword_empty: 'Vul een codewoord in.',
+		codeword_too_long: 'Dit codewoord is te lang (maximaal 28 tekens).',
+		codeword_taken: 'Dit codewoord staat al in de lijst.',
+		too_many_codewords: 'Er kunnen geen codewoorden meer bij.',
+		soulmates_drawn:
+			'De soulmates zijn al geloot. Maak eerst die loting ongedaan om dit aan te passen.',
+		soulmates_not_drawn: 'De soulmates zijn nog niet geloot.',
+		soulmates_not_ready: 'De soulmates kunnen nog niet worden geloot. Bekijk wat er nog ontbreekt.',
+		not_alone: 'Deze speler heeft al een soulmate, of is afwezig.',
+		nobody_to_pair: 'Er zijn geen twee spelers zonder soulmate.',
+		no_spare_pair_left: 'Er zijn geen reserveparen meer.',
 		already_started: 'Het spel is al gestart. Er kan niets meer worden aangepast.',
 		not_started: 'Het spel is nog niet gestart.',
 		not_ready: 'Het spel kan nog niet starten. Bekijk wat er nog ontbreekt.',

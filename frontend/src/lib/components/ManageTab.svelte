@@ -3,6 +3,7 @@
 	import { attempt, type GameApi } from '#lib/api.ts';
 	import { nl } from '#lib/nl.ts';
 	import type { StartedGame } from '#lib/types.ts';
+	import UndoDraw from './UndoDraw.svelte';
 
 	interface Props {
 		game: StartedGame;
@@ -14,8 +15,6 @@
 	let busy = $state(false);
 	let copyName = $state('');
 	let copyError = $state<string | null>(null);
-	let confirmName = $state('');
-	let reopenError = $state<string | null>(null);
 
 	async function copy(event: SubmitEvent) {
 		event.preventDefault();
@@ -26,19 +25,14 @@
 		});
 		busy = false;
 	}
-
-	async function reopen(event: SubmitEvent) {
-		event.preventDefault();
-		busy = true;
-		reopenError = await attempt(() => api.reopen(confirmName));
-		await refresh();
-		busy = false;
-	}
 </script>
 
 <section class="paper">
 	<h2>{nl.manage.copyTitle}</h2>
 	<p>{nl.manage.copyHint}</p>
+	{#if game.players.some((player) => player.helpsSoulmates)}
+		<p>{game.me.helpsSoulmates ? nl.manage.copyCodewords : nl.manage.copyNoCodewords}</p>
+	{/if}
 	{#if !game.me.isOrganiser}<p>{nl.manage.copyOrganiser}</p>{/if}
 	<p class="notice">{nl.manage.copyLinks}</p>
 	<form class="stack" onsubmit={copy}>
@@ -52,24 +46,19 @@
 </section>
 
 {#if game.me.isOrganiser}
-	<section class="paper">
-		<details>
-			<summary>{nl.manage.reopenTitle}</summary>
-			<form class="stack" onsubmit={reopen}>
-				<p class="notice warning">{nl.manage.reopenWarning}</p>
-				<label class="field">
-					{nl.manage.reopenConfirm(game.name)}
-					<input bind:value={confirmName} required autocomplete="off" />
-				</label>
-				{#if reopenError}<p class="notice error" role="alert">{reopenError}</p>{/if}
-				<div><button disabled={busy}>{nl.manage.reopenSubmit}</button></div>
-			</form>
-		</details>
-	</section>
+	<UndoDraw
+		title={nl.manage.reopenTitle}
+		warnings={game.soulmatesDrawn
+			? [nl.manage.reopenWarning, nl.manage.reopenSoulmates]
+			: [nl.manage.reopenWarning]}
+		gameName={game.name}
+		undo={api.reopen}
+		{refresh}
+	/>
 {/if}
 
 <style>
-	section + section {
+	section + :global(section) {
 		margin-top: 0.75rem;
 	}
 </style>

@@ -1,9 +1,9 @@
-//! Writes a PDF with awkward sample cards, to check the layout by eye:
-//! `cargo run --example sample_cards -- cards.pdf`
+//! Writes PDFs with awkward sample cards for both games, to check the layout by
+//! eye: `cargo run --example sample_cards -- cards.pdf soulmates.pdf`
 
 use kerst_backend::{
-    input::{MAX_MISSION, MAX_NAME},
-    pdf::{Card, render},
+    input::{MAX_CODEWORD, MAX_MISSION, MAX_NAME},
+    pdf::{Card, SoulmateCard, render, render_soulmates},
 };
 
 fn main() -> anyhow::Result<()> {
@@ -44,5 +44,23 @@ fn main() -> anyhow::Result<()> {
         })
         .collect();
     std::fs::write(&path, render(&cards)?)?;
+
+    let path = std::env::args().nth(2).unwrap_or("soulmates.pdf".into());
+    let codewords = [
+        "Pantoffel".to_owned(),
+        "M".repeat(MAX_CODEWORD),
+        "Kerstboomverlichtingssnoeren".into(),
+        "Eén crème brûlée van tante Zoë".into(),
+        "#1 *niet* _doen_ $x^2$".into(),
+        "🎅 Kerstman 🎄".into(),
+        "IJs".into(),
+    ];
+    let cards: Vec<SoulmateCard> = (0..codewords.len() * 2)
+        .map(|i| SoulmateCard {
+            code: format!("S-{}W{}M", 2 + i % 8, char::from(b'A' + (i % 8) as u8)),
+            codeword: codewords[i % codewords.len()].clone(),
+        })
+        .collect();
+    std::fs::write(&path, render_soulmates(&cards)?)?;
     Ok(())
 }

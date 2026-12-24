@@ -8,7 +8,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 
-use super::require_setup;
+use super::require_players_unlocked;
 use crate::{
     AppState,
     auth::{Viewer, new_token},
@@ -70,7 +70,7 @@ pub async fn create(
     let name = input::player_name(&body.name)?;
 
     let mut tx = state.db.begin().await?;
-    require_setup(&mut tx, viewer.game_id).await?;
+    require_players_unlocked(&mut tx, viewer.game_id).await?;
     require_free_name(&mut tx, viewer.game_id, &name, None).await?;
     sqlx::query("INSERT INTO players (game_id, name, is_moderator, token) VALUES (?, ?, ?, ?)")
         .bind(viewer.game_id)
@@ -102,7 +102,7 @@ pub async fn import(
     Json(body): Json<Import>,
 ) -> ApiResult<Json<Imported>> {
     let mut tx = state.db.begin().await?;
-    require_setup(&mut tx, viewer.game_id).await?;
+    require_players_unlocked(&mut tx, viewer.game_id).await?;
     let existing: Vec<String> = sqlx::query_scalar("SELECT name FROM players WHERE game_id = ?")
         .bind(viewer.game_id)
         .fetch_all(&mut *tx)
@@ -152,7 +152,7 @@ pub async fn update(
     }
 
     let mut tx = state.db.begin().await?;
-    require_setup(&mut tx, viewer.game_id).await?;
+    require_players_unlocked(&mut tx, viewer.game_id).await?;
     let (was_moderator, is_organiser) = find_editable(&mut tx, &viewer, id).await?;
 
     if let Some(name) = body.name {
@@ -168,12 +168,15 @@ pub async fn update(
         if is_organiser {
             return Err(ApiError::conflict("organiser_is_fixed"));
         }
-        sqlx::query("UPDATE players SET is_moderator = ?, token = ? WHERE id = ?")
-            .bind(is_moderator)
-            .bind(is_moderator.then(new_token))
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        // Only a moderator can help with Soulmates, and a new one doesn't yet.
+        sqlx::query(
+            "UPDATE players SET is_moderator = ?, token = ?, helps_soulmates = 0 WHERE id = ?",
+        )
+        .bind(is_moderator)
+        .bind(is_moderator.then(new_token))
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -186,7 +189,7 @@ pub async fn delete(
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
     let mut tx = state.db.begin().await?;
-    require_setup(&mut tx, viewer.game_id).await?;
+    require_players_unlocked(&mut tx, viewer.game_id).await?;
     let (_, is_organiser) = find_editable(&mut tx, &viewer, id).await?;
     if is_organiser {
         return Err(ApiError::conflict("organiser_is_fixed"));

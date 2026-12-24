@@ -3,6 +3,7 @@
 	import { ask } from '#lib/dialog.svelte.ts';
 	import { nl } from '#lib/nl.ts';
 	import type { SetupGame } from '#lib/types.ts';
+	import Checklist from './Checklist.svelte';
 
 	interface Props {
 		game: SetupGame;
@@ -52,24 +53,7 @@
 
 <section class="paper">
 	<h2>{nl.start.title}</h2>
-	<ul class="plain">
-		{#each checks as check (check.title)}
-			<li class={{ done: check.done }}>
-				<svg
-					class="mark"
-					viewBox="0 0 20 20"
-					role="img"
-					aria-label={check.done ? nl.start.done : nl.start.todo}
-				>
-					<path d={check.done ? 'M3 11l5 5L17 4' : 'M4 4l12 12M16 4L4 16'} />
-				</svg>
-				<div>
-					<p>{check.title}</p>
-					{#if check.detail}<p class="muted">{check.detail}</p>{/if}
-				</div>
-			</li>
-		{/each}
-	</ul>
+	<Checklist {checks} />
 	<p class="muted">{nl.start.sparesHint}</p>
 	<p class="notice warning">{nl.start.explanation}</p>
 	{#if error}<p class="notice error" role="alert">{error}</p>{/if}
@@ -79,23 +63,3 @@
 		</button>
 	</div>
 </section>
-
-<style>
-	li {
-		display: flex;
-		gap: 0.75rem;
-	}
-
-	.mark {
-		flex: none;
-		width: 1.1rem;
-		height: 1.5rem;
-		fill: none;
-		stroke: var(--red);
-		stroke-width: 3;
-	}
-
-	.done .mark {
-		stroke: var(--green);
-	}
-</style>

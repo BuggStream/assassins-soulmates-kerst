@@ -2,10 +2,11 @@ use axum::{
     Json,
     extract::State,
     http::{StatusCode, header},
-    response::IntoResponse,
+    response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
+use tokio::sync::OwnedSemaphorePermit;
 
 use super::{require_setup, require_started};
 use crate::{
@@ -144,8 +145,21 @@ fn comparable(name: &str) -> String {
         .replace(['“', '”', '„'], "\"")
 }
 
+impl Reopen {
+    pub(super) async fn check(&self, db: &mut SqliteConnection, game_id: i64) -> ApiResult<()> {
+        let name: String = sqlx::query_scalar("SELECT name FROM games WHERE id = ?")
+            .bind(game_id)
+            .fetch_one(db)
+            .await?;
+        if comparable(&name) != comparable(&self.confirm_name) {
+            return Err(ApiError::invalid("wrong_confirmation"));
+        }
+        Ok(())
+    }
+}
+
 /// Undoes the draft. All codes and eliminations are discarded and setup is
-/// unlocked again.
+/// unlocked again, except that a Soulmates draw keeps the players locked.
 pub async fn reopen(
     State(state): State<AppState>,
     viewer: Viewer,
@@ -155,13 +169,7 @@ pub async fn reopen(
 
     let mut tx = state.db.begin().await?;
     require_started(&mut tx, viewer.game_id).await?;
-    let name: String = sqlx::query_scalar("SELECT name FROM games WHERE id = ?")
-        .bind(viewer.game_id)
-        .fetch_one(&mut *tx)
-        .await?;
-    if comparable(&name) != comparable(&body.confirm_name) {
-        return Err(ApiError::invalid("wrong_confirmation"));
-    }
+    body.check(&mut tx, viewer.game_id).await?;
     for statement in [
         "DELETE FROM eliminations WHERE game_id = ?",
         "DELETE FROM assignments WHERE game_id = ?",
@@ -289,10 +297,7 @@ pub async fn swap(
 /// All cards, sorted by code so that their order says nothing about the circle.
 /// Targets come from the original draft, so a reprint matches the first print
 /// even after swaps.
-pub async fn cards_pdf(
-    State(state): State<AppState>,
-    viewer: Viewer,
-) -> ApiResult<impl IntoResponse> {
+pub async fn cards_pdf(State(state): State<AppState>, viewer: Viewer) -> ApiResult<Response> {
     let turn = state
         .pdf_turn
         .acquire_owned()
@@ -311,21 +316,31 @@ pub async fn cards_pdf(
     .await?;
     drop(tx);
 
+    pdf_response(turn, "missiekaarten.pdf", move || pdf::render(&cards)).await
+}
+
+/// Takes the turn to make a PDF, so that nobody else starts one meanwhile.
+pub(super) async fn pdf_response(
+    turn: OwnedSemaphorePermit,
+    file_name: &str,
+    render: impl FnOnce() -> anyhow::Result<Vec<u8>> + Send + 'static,
+) -> ApiResult<Response> {
     let bytes = tokio::task::spawn_blocking(move || {
         // Rendering goes on when the client hangs up, so the turn ends here.
         let _turn = turn;
-        pdf::render(&cards)
+        render()
     })
     .await
     .map_err(anyhow::Error::from)??;
     Ok((
         [
-            (header::CONTENT_TYPE, "application/pdf"),
+            (header::CONTENT_TYPE, "application/pdf".to_owned()),
             (
                 header::CONTENT_DISPOSITION,
-                "attachment; filename=\"missiekaarten.pdf\"",
+                format!("attachment; filename=\"{file_name}\""),
             ),
         ],
         bytes,
-    ))
+    )
+        .into_response())
 }

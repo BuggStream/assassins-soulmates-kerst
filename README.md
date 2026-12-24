@@ -4,6 +4,8 @@ A small web app to set up a Christmas game of "assassins" for a big group. Every
 
 The app handles the setup (players, missions, the random draw and printable cards) and keeps score during the game. The game itself is played with the paper cards. The interface and the cards are in Dutch.
 
+The same group can play **Soulmates** alongside it: everybody secretly shares a codeword with one other player, and has to find them without the others noticing. The app draws the pairs and makes the cards. Guesses and scores stay on paper. See [Organising Soulmates](#organising-soulmates).
+
 ## How it works
 
 - Targets form one closed circle, so nobody ever draws themselves.
@@ -141,6 +143,21 @@ docker compose stop && tar -C ../kerst-backup-<date> --owner=10001 --group=10001
 
 Preferably have someone who isn't playing do steps 6 and 7, since the PDF contains every mission and target.
 
+### Organising Soulmates
+
+Soulmates is optional and has a draw of its own, before or after the start of Assassins. Some moderators have to help instead of playing it, because they know all the codewords and pairs. They still play Assassins.
+
+1. **Choose the helpers.** The organiser ticks "Helpt bij Soulmates" for one or more moderators, possibly themselves. Helpers get an extra tab, "Soulmates". Everybody else plays, and that has to be an even number of at least 4: one helper more or less makes it even.
+2. **Think up codewords**, one for every pair. Add a few more: each extra one becomes a spare pair.
+3. **Draw.** The checklist shows what is missing. The draw locks the codewords, the helpers and the players. It doesn't look at who hunts whom.
+4. **Print the PDF** like the mission cards, cut the cards and put them in envelopes with their code on the outside. These codes start with `S-`, and the two cards of a pair have different ones. Keep the spare pairs apart; the tab lists their codes.
+5. **Hand out the envelopes** using the list of names and codes.
+6. **At the end**, collect the answer forms first. The list under "Wie hoort bij wie?" is for checking them and for reading out the pairs.
+
+**Someone doesn't show up:** tick them as absent. The app shows who has no soulmate now. With two or more of those, "Reservekaarten geven" pairs them up again with spare cards, so tick everybody who is absent first. Take back their old cards and give them the envelopes with the new codes. If one person is left over, a helper can take their soulmate's place with "Ik val in". The app then names both cards, and counts them as a pair. Unticking the absent player ends that, because they play with their own card again. Somebody who was absent during the draw and shows up later can be paired up in the same way.
+
+**Drawing again:** a helper can undo the draw. This voids all Soulmates cards, but not the mission cards. Undoing the draw of Assassins leaves the soulmates as they are. The players stay locked until both are undone.
+
 ### During the game
 
 **Reporting an elimination:** a moderator picks who is out and who did it. The app refuses a combination that doesn't match the draw. A kill may be reported late, also when the killer has been caught since: they are listed separately under "Door wie?". If someone stops playing, choose "Niemand" instead: nobody scores, and the card list shows which player now needs their card. Only the latest report can be undone.
@@ -155,7 +172,7 @@ Preferably have someone who isn't playing do steps 6 and 7, since the PDF contai
 
 **Someone drops out before the evening:** the organiser can undo the draw. This discards all codes and reported eliminations, so cards already printed become invalid.
 
-**Playing again:** any moderator can copy a started or finished game under a new name, and becomes the organiser of the copy. The previous organiser stays a moderator. Players and missions come along and can be edited again. As soon as the first game is over, its dashboard shows those missions to everybody with the link, also while the copy is still being played. Replace them where that matters. The copy has new links for everyone, which its organiser shares.
+**Playing again:** any moderator can copy a started or finished game under a new name, and becomes the organiser of the copy. The previous organiser stays a moderator. Players, missions and Soulmates helpers come along and can be edited again. The codewords only come along if a helper makes the copy: anyone else could use it to read the codewords of a game they are still playing. As soon as the first game is over, its dashboard shows those missions to everybody with the link, also while the copy is still being played. Replace them where that matters. The copy has new links for everyone, which its organiser shares.
 
 **Several games at once:** the home page lists the games and dashboards you opened before, newest first. Click the title at the top of any page to get there, also on the dashboard. On a shared TV, anyone can then open the links in that browser's list. The list is stored only in your browser, which may clear it, so keep your links somewhere else too.
 
@@ -169,14 +186,16 @@ Preferably have someone who isn't playing do steps 6 and 7, since the PDF contai
 | Name and code list after the start | Yes | Yes |
 | Copy the game after the start | Yes | Yes |
 | Add, rename and remove players before the start | Yes, except moderators | Yes |
-| Choose moderators, see all links, rename the game, undo the draw | No | Yes |
+| Choose moderators and Soulmates helpers, see all links, rename the game, undo the draw | No | Yes |
+| Everything about Soulmates: codewords, pairs, codes, PDF, absences, drawing and undoing | Only helpers | Only as a helper |
 
-Players who are not moderators only see the dashboard. When the game is over, it shows everybody all missions that were on a player's card, also to moderators. Whoever has the admin password sees everything in every game, and can open it as its organiser.
+Players who are not moderators only see the dashboard. When the game is over, it shows everybody all missions that were on a player's card, also to moderators. Whoever has the admin password sees everything about Assassins in every game, and can open it as its organiser. The admin panel shows nothing about Soulmates.
 
 ## Known limits
 
-- Any moderator can download the PDF, which reveals everything.
-- The organiser has all moderator links, and could open someone else's view. This includes a moderator who made a copy, which has the same missions.
+- Any moderator can download the PDF with the mission cards, which reveals everything about Assassins.
+- The organiser has all moderator links, and could open someone else's view. This includes a moderator who made a copy, which has the same missions. An organiser who plays Soulmates could look at a helper's screen in the same way.
+- Somebody who stops being a helper before the draw may have read codewords already. The app only warns the organiser about that. Codewords in a copied game are also known to everybody who heard them in the first one.
 - A moderator who is the target of a swapped mission may get a general mission they recognise if there is no personal spare left.
 - The check on eliminations can confirm a guess about who hunts whom. So can reporting that someone stopped and undoing it, which briefly shows who inherits their card. Moderators are trusted not to use it that way.
 - After 10 wrong passwords within a minute, a visitor has to wait a minute before creating a new game. Existing games keep working. The admin password has the same limit of its own. After 1000 wrong ones within a minute from all visitors together, everybody has to wait.
@@ -212,4 +231,4 @@ cd frontend && npm run check && npm test
 
 GitHub Actions runs these for every pull request, and builds the image. See `.github/workflows/ci.yml`.
 
-The game rules are in `backend/src/draft.rs`, and everything about what a moderator may see is in `backend/src/visibility.rs`.
+The rules of the draws are in `backend/src/draft.rs` and `backend/src/soulmates.rs`, and everything about what a moderator may see is in `backend/src/visibility.rs`.

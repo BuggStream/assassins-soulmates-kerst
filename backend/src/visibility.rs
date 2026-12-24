@@ -4,6 +4,9 @@
 //! - after the start nobody sees mission texts, and codes are listed by name,
 //!   because the order of the circle would give away the targets.
 //!
+//! - only moderators who help with Soulmates, and so don't play it, get its
+//!   codewords, pairs and codes.
+//!
 //! Every read for a moderator's screen goes through [`game_view`], and every
 //! mission a moderator changes is looked up with [`find_visible_mission`].
 //!
@@ -11,7 +14,7 @@
 //! and kills only, until the game is over. Then it also gets the whole story,
 //! see [`Recap`]. The admin panel shows everything, see `routes/admin.rs`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -21,6 +24,7 @@ use crate::{
     draft::{DraftMission, DraftPlayer, MIN_PLAYERS, Readiness},
     error::{ApiError, ApiResult},
     progress::Progress,
+    soulmates::{self, HeldCard},
 };
 
 #[derive(Serialize)]
@@ -30,6 +34,11 @@ pub struct GameView {
     me: Me,
     players: Vec<PlayerView>,
     dashboard_token: String,
+    /// Locks the players, so everybody may know.
+    soulmates_drawn: bool,
+    /// Only for moderators who help with Soulmates.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    soulmates: Option<SoulmatesView>,
     #[serde(flatten)]
     phase: Phase,
 }
@@ -40,6 +49,7 @@ struct Me {
     id: i64,
     name: String,
     is_organiser: bool,
+    helps_soulmates: bool,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -49,6 +59,7 @@ struct PlayerView {
     name: String,
     is_moderator: bool,
     is_organiser: bool,
+    helps_soulmates: bool,
     /// Only the organiser gets these, to share the links.
     #[serde(skip_serializing_if = "Option::is_none")]
     token: Option<String>,
@@ -129,7 +140,8 @@ pub async fn game_view(db: &mut SqliteConnection, viewer: Viewer) -> ApiResult<G
             .await?;
 
     let mut players: Vec<PlayerView> = sqlx::query_as(
-        "SELECT id, name, is_moderator, is_organiser, token FROM players WHERE game_id = ?",
+        "SELECT id, name, is_moderator, is_organiser, helps_soulmates, token
+         FROM players WHERE game_id = ?",
     )
     .bind(viewer.game_id)
     .fetch_all(&mut *db)
@@ -142,6 +154,13 @@ pub async fn game_view(db: &mut SqliteConnection, viewer: Viewer) -> ApiResult<G
         started_phase(db, &viewer, &players).await?
     };
 
+    let soulmates_drawn = soulmates_drawn(db, viewer.game_id).await?;
+    let soulmates = if viewer.helps_soulmates {
+        Some(soulmates_view(db, viewer.game_id, &players, soulmates_drawn).await?)
+    } else {
+        None
+    };
+
     if !viewer.is_organiser {
         players.iter_mut().for_each(|p| p.token = None);
     }
@@ -151,9 +170,12 @@ pub async fn game_view(db: &mut SqliteConnection, viewer: Viewer) -> ApiResult<G
             id: viewer.id,
             name: viewer.name,
             is_organiser: viewer.is_organiser,
+            helps_soulmates: viewer.helps_soulmates,
         },
         players,
         dashboard_token,
+        soulmates_drawn,
+        soulmates,
         phase,
     })
 }
@@ -274,6 +296,267 @@ async fn started_phase(
         spare_count: spare_count as usize,
         ended: progress.ended,
         winners: winners(&progress, players.iter().map(|p| (p.id, p.name.as_str()))),
+    })
+}
+
+/// The cards exist from the draw until it is undone.
+pub async fn soulmates_drawn(db: &mut SqliteConnection, game_id: i64) -> ApiResult<bool> {
+    Ok(
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM soulmate_cards WHERE game_id = ?)")
+            .bind(game_id)
+            .fetch_one(db)
+            .await?,
+    )
+}
+
+#[derive(Serialize)]
+struct SoulmatesView {
+    /// Players who are not there. Never a helper.
+    absent: Vec<i64>,
+    #[serde(flatten)]
+    phase: SoulmatesPhase,
+}
+
+#[derive(Serialize)]
+#[serde(
+    tag = "status",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum SoulmatesPhase {
+    Setup {
+        /// Newest first.
+        codewords: Vec<CodewordView>,
+        /// How many players need a soulmate.
+        playing: usize,
+        min_players: usize,
+        ready: bool,
+    },
+    Drawn {
+        holders: Vec<HolderView>,
+        /// Who plays with which codeword now, helpers who stand in included.
+        /// Just one player if the other card was replaced.
+        pairs: Vec<PairView>,
+        spares: Vec<SpareView>,
+        /// Players who are there, but whose soulmate isn't.
+        alone: Vec<AloneView>,
+        stand_ins: Vec<StandInView>,
+    },
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct CodewordView {
+    id: i64,
+    word: String,
+}
+
+#[derive(Serialize)]
+struct HolderView {
+    id: i64,
+    name: String,
+    /// The last one is valid. The others were replaced by a spare. Empty for
+    /// somebody who was absent during the draw.
+    codes: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct PairView {
+    word: String,
+    players: Vec<i64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AloneView {
+    id: i64,
+    name: String,
+    /// The other card with this player's codeword, for somebody to stand in.
+    /// `None` for somebody who was absent during the draw and has no card.
+    other_code: Option<String>,
+}
+
+/// A helper who plays as somebody's soulmate.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StandInView {
+    player_id: i64,
+    name: String,
+    code: String,
+    helper: String,
+    helper_code: String,
+}
+
+#[derive(Serialize)]
+struct SpareView {
+    word: String,
+    codes: Vec<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct SoulmateCardRow {
+    codeword_id: i64,
+    word: String,
+    code: String,
+    holder_id: Option<i64>,
+    replaced: bool,
+    stand_in_id: Option<i64>,
+}
+
+async fn soulmates_view(
+    db: &mut SqliteConnection,
+    game_id: i64,
+    players: &[PlayerView],
+    drawn: bool,
+) -> ApiResult<SoulmatesView> {
+    let absent: Vec<i64> =
+        sqlx::query_scalar("SELECT id FROM players WHERE game_id = ? AND soulmates_absent")
+            .bind(game_id)
+            .fetch_all(&mut *db)
+            .await?;
+    let phase = if drawn {
+        drawn_soulmates(db, game_id, players, &absent).await?
+    } else {
+        let codewords: Vec<CodewordView> =
+            sqlx::query_as("SELECT id, word FROM codewords WHERE game_id = ? ORDER BY id DESC")
+                .bind(game_id)
+                .fetch_all(db)
+                .await?;
+        let playing = players
+            .iter()
+            .filter(|p| !p.helps_soulmates && !absent.contains(&p.id))
+            .count();
+        SoulmatesPhase::Setup {
+            ready: soulmates::is_ready(playing, codewords.len()),
+            codewords,
+            playing,
+            min_players: soulmates::MIN_PLAYERS,
+        }
+    };
+    Ok(SoulmatesView { absent, phase })
+}
+
+async fn drawn_soulmates(
+    db: &mut SqliteConnection,
+    game_id: i64,
+    players: &[PlayerView],
+    absent: &[i64],
+) -> ApiResult<SoulmatesPhase> {
+    let cards: Vec<SoulmateCardRow> = sqlx::query_as(
+        "SELECT c.codeword_id, w.word, c.code, c.holder_id, c.replaced, c.stand_in_id
+         FROM soulmate_cards c JOIN codewords w ON w.id = c.codeword_id
+         WHERE c.game_id = ? ORDER BY c.replaced DESC, c.code",
+    )
+    .bind(game_id)
+    .fetch_all(db)
+    .await?;
+    let held: Vec<HeldCard> = cards
+        .iter()
+        .filter_map(|card| {
+            Some(HeldCard {
+                codeword_id: card.codeword_id,
+                holder_id: card.holder_id?,
+                replaced: card.replaced,
+            })
+        })
+        .collect();
+    let other_code = |player_id: i64| {
+        let own = cards
+            .iter()
+            .find(|card| card.holder_id == Some(player_id) && !card.replaced)?;
+        cards
+            .iter()
+            .find(|card| card.codeword_id == own.codeword_id && card.code != own.code)
+            .map(|card| card.code.clone())
+    };
+    let present: Vec<i64> = players
+        .iter()
+        .filter(|p| !p.helps_soulmates && !absent.contains(&p.id))
+        .map(|p| p.id)
+        .collect();
+    let stand_in_words: HashSet<i64> = cards
+        .iter()
+        .filter(|card| card.stand_in_id.is_some())
+        .map(|card| card.codeword_id)
+        .collect();
+    let alone_ids = soulmates::without_soulmate(&present, &held, &stand_in_words);
+    // The players are sorted by name.
+    let alone = players
+        .iter()
+        .filter(|p| alone_ids.contains(&p.id))
+        .map(|p| AloneView {
+            id: p.id,
+            name: p.name.clone(),
+            other_code: other_code(p.id),
+        })
+        .collect();
+    let stand_ins = players
+        .iter()
+        .filter_map(|p| {
+            let own = cards
+                .iter()
+                .find(|card| card.holder_id == Some(p.id) && !card.replaced)?;
+            let other = cards
+                .iter()
+                .find(|card| card.codeword_id == own.codeword_id && card.code != own.code)?;
+            let helper = players.iter().find(|h| Some(h.id) == other.stand_in_id)?;
+            Some(StandInView {
+                player_id: p.id,
+                name: p.name.clone(),
+                code: own.code.clone(),
+                helper: helper.name.clone(),
+                helper_code: other.code.clone(),
+            })
+        })
+        .collect();
+
+    let mut codes: HashMap<i64, Vec<String>> = HashMap::new();
+    let mut words: HashMap<i64, Vec<SoulmateCardRow>> = HashMap::new();
+    for card in cards {
+        if let Some(holder) = card.holder_id {
+            codes.entry(holder).or_default().push(card.code.clone());
+        }
+        words.entry(card.codeword_id).or_default().push(card);
+    }
+    let mut pairs = vec![];
+    let mut spares = vec![];
+    for cards in words.into_values() {
+        let word = cards[0].word.clone();
+        if cards.iter().all(|card| card.holder_id.is_none()) {
+            let codes = cards.into_iter().map(|card| card.code).collect();
+            spares.push(SpareView { word, codes });
+            continue;
+        }
+        let holders: Vec<i64> = cards
+            .iter()
+            .filter_map(|card| {
+                card.stand_in_id
+                    .or(card.holder_id.filter(|_| !card.replaced))
+            })
+            .collect();
+        // Somebody who shows up late still plays with the old codeword.
+        if holders.len() == 2 || holders.iter().any(|id| present.contains(id)) {
+            pairs.push(PairView {
+                word,
+                players: holders,
+            });
+        }
+    }
+    pairs.sort_by_cached_key(|pair| pair.word.to_lowercase());
+    spares.sort_by_cached_key(|spare| spare.word.to_lowercase());
+    Ok(SoulmatesPhase::Drawn {
+        holders: players
+            .iter()
+            .filter(|p| !p.helps_soulmates)
+            .map(|p| HolderView {
+                id: p.id,
+                name: p.name.clone(),
+                codes: codes.remove(&p.id).unwrap_or_default(),
+            })
+            .collect(),
+        pairs,
+        spares,
+        alone,
+        stand_ins,
     })
 }
 

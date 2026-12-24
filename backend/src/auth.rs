@@ -20,6 +20,8 @@ pub struct Viewer {
     pub game_id: i64,
     pub name: String,
     pub is_organiser: bool,
+    /// Prepares Soulmates instead of playing it, and may know all its secrets.
+    pub helps_soulmates: bool,
 }
 
 impl Viewer {
@@ -30,6 +32,14 @@ impl Viewer {
             Err(ApiError::FORBIDDEN)
         }
     }
+
+    pub fn require_helper(&self) -> Result<(), ApiError> {
+        if self.helps_soulmates {
+            Ok(())
+        } else {
+            Err(ApiError::HELPERS_ONLY)
+        }
+    }
 }
 
 impl FromRequestParts<AppState> for Viewer {
@@ -37,7 +47,7 @@ impl FromRequestParts<AppState> for Viewer {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         sqlx::query_as(
-            "SELECT id, game_id, name, is_organiser FROM players
+            "SELECT id, game_id, name, is_organiser, helps_soulmates FROM players
              WHERE token = ? AND is_moderator = 1",
         )
         .bind(bearer_token(parts)?)

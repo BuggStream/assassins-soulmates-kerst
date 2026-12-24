@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { attempt, type GameApi } from '#lib/api.ts';
 	import { ask } from '#lib/dialog.svelte.ts';
+	import { download } from '#lib/download.ts';
 	import { nl } from '#lib/nl.ts';
 	import type { StartedGame } from '#lib/types.ts';
+	import CodeChain from './CodeChain.svelte';
 
 	interface Props {
 		game: StartedGame;
@@ -13,18 +15,10 @@
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 
-	async function download() {
+	async function print() {
 		if (!(await ask(nl.cards.downloadConfirm, nl.cards.downloadSubmit))) return;
 		busy = true;
-		error = await attempt(async () => {
-			const url = URL.createObjectURL(await api.cards());
-			const link = document.createElement('a');
-			link.href = url;
-			link.download = nl.cards.fileName;
-			link.click();
-			// Safari needs the address for a moment after the click.
-			setTimeout(() => URL.revokeObjectURL(url), 60_000);
-		});
+		error = await attempt(async () => download(await api.cards(), nl.cards.fileName));
 		busy = false;
 	}
 </script>
@@ -38,14 +32,7 @@
 			{#each game.living as player (player.id)}
 				<li class="split">
 					<span class="name">{player.name}</span>
-					<span class="chain">
-						{#each player.codes as cardCode, index (cardCode)}
-							{#if index > 0}<span class="muted" role="img" aria-label={nl.cards.replacedBy}>
-									→
-								</span>{/if}
-							<span class={['code', { old: index < player.codes.length - 1 }]}>{cardCode}</span>
-						{/each}
-					</span>
+					<CodeChain codes={player.codes} />
 				</li>
 			{/each}
 		</ul>
@@ -58,7 +45,7 @@
 	<p>{nl.cards.printHow}</p>
 	{#if error}<p class="notice error" role="alert">{error}</p>{/if}
 	<div>
-		<button class="primary" disabled={busy} onclick={download}>{nl.cards.download}</button>
+		<button class="primary" disabled={busy} onclick={print}>{nl.cards.download}</button>
 	</div>
 </section>
 
@@ -70,18 +57,5 @@
 	.name {
 		min-width: 0;
 		overflow-wrap: anywhere;
-	}
-
-	.chain {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: end;
-		gap: 0.15rem 0.5rem;
-	}
-
-	.old {
-		color: var(--muted);
-		font-weight: 400;
-		text-decoration: line-through;
 	}
 </style>

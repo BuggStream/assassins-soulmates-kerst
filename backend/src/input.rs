@@ -5,6 +5,8 @@ use crate::error::ApiError;
 pub const MAX_NAME: usize = 40;
 pub const MAX_GAME_NAME: usize = 60;
 pub const MAX_MISSION: usize = 280;
+/// Without spaces this just fits on one line of a card, see `pdf::MAX_WORD`.
+pub const MAX_CODEWORD: usize = 28;
 
 /// Collapses whitespace and drops control characters, then checks the length.
 fn clean(
@@ -36,6 +38,10 @@ pub fn game_name(raw: &str) -> Result<String, ApiError> {
 
 pub fn mission_text(raw: &str) -> Result<String, ApiError> {
     clean(raw, MAX_MISSION, "mission_empty", "mission_too_long")
+}
+
+pub fn codeword(raw: &str) -> Result<String, ApiError> {
+    clean(raw, MAX_CODEWORD, "codeword_empty", "codeword_too_long")
 }
 
 #[cfg(test)]
