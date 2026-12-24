@@ -15,6 +15,7 @@ A web app for a Christmas game of "assassins": Rust (axum, SQLite, Typst for the
 ## Way of working
 
 - Start each task on a new branch from the latest `origin/main`. Check first that you're not still on the branch of a merged pull request.
+- Give each branch a short name that describes the change, such as `claude/soulmates`. The prefix `claude/` is fine. Rename a branch with a generated name, such as `claude/nervous-zhukovsky-3e32f3`, before you push it.
 - Before a task is done, run what CI runs:
 
   ```bash
