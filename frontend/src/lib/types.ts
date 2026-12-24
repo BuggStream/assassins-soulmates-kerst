@@ -3,6 +3,8 @@ export interface Player {
 	name: string;
 	isModerator: boolean;
 	isOrganiser: boolean;
+	/** Prepares Soulmates instead of playing it. Always a moderator. */
+	helpsSoulmates: boolean;
 	/** Only present for the organiser. */
 	token?: string;
 }
@@ -23,11 +25,51 @@ export interface Readiness {
 	generalAvailable: number;
 }
 
+export interface SoulmatesSetup {
+	status: 'setup';
+	/** Ids of players who are not there. */
+	absent: number[];
+	/** Newest first. */
+	codewords: { id: number; word: string }[];
+	/** How many players need a soulmate. */
+	playing: number;
+	minPlayers: number;
+	ready: boolean;
+}
+
+export interface SoulmatesDrawn {
+	status: 'drawn';
+	/** Ids of players who are not there. */
+	absent: number[];
+	/**
+	 * The last code is valid. The ones before it were replaced by a spare. Empty for
+	 * somebody who was absent during the draw.
+	 */
+	holders: { id: number; name: string; codes: string[] }[];
+	/**
+	 * Who plays with which codeword now, helpers who stand in included. Just one
+	 * player if the other card was replaced.
+	 */
+	pairs: { word: string; players: number[] }[];
+	spares: { word: string; codes: string[] }[];
+	/**
+	 * Players whose soulmate isn't there, with the other card that has their codeword.
+	 * `null` for somebody who was absent during the draw and has no card.
+	 */
+	alone: { id: number; name: string; otherCode: string | null }[];
+	/** Helpers who play as somebody's soulmate. */
+	standIns: { playerId: number; name: string; code: string; helper: string; helperCode: string }[];
+}
+
 interface GameBase {
 	name: string;
-	me: { id: number; name: string; isOrganiser: boolean };
+	me: { id: number; name: string; isOrganiser: boolean; helpsSoulmates: boolean };
 	players: Player[];
 	dashboardToken: string;
+	/** Locks the players, just like the start of the game. */
+	soulmatesDrawn: boolean;
+	/** Only for moderators who help with Soulmates. */
+	soulmates?: SoulmatesSetup | SoulmatesDrawn;
 }
 
 export interface SetupGame extends GameBase {

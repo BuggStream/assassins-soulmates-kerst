@@ -21,7 +21,8 @@
 	let error = $state<string | null>(null);
 	let copiedId = $state<number | null>(null);
 
-	const editable = $derived(game.status === 'setup');
+	const editable = $derived(game.status === 'setup' && !game.soulmatesDrawn);
+	const canChooseHelpers = $derived(game.me.isOrganiser && !game.soulmatesDrawn);
 	const canEdit = (player: Player) => editable && (game.me.isOrganiser || !player.isModerator);
 	const canShare = typeof navigator.share === 'function';
 
@@ -48,11 +49,22 @@
 
 	async function toggleModerator(player: Player, checkbox: HTMLInputElement) {
 		const isModerator = checkbox.checked;
-		if (isModerator || (await ask(nl.players.confirmRevoke(player.name), nl.proceed))) {
+		const question = player.helpsSoulmates
+			? nl.players.confirmRevokeHelper(player.name)
+			: nl.players.confirmRevoke(player.name);
+		if (isModerator || (await ask(question, nl.proceed))) {
 			await run(() => api.updatePlayer(player.id, { isModerator }));
 		}
 		// Show what the server says, also after a refusal.
 		checkbox.checked = game.players.find((p) => p.id === player.id)?.isModerator ?? false;
+	}
+
+	async function toggleHelper(player: Player, checkbox: HTMLInputElement) {
+		const helps = checkbox.checked;
+		if (helps || (await ask(nl.players.confirmStopHelping(player.name), nl.proceed))) {
+			await run(() => api.setHelper(player.id, helps));
+		}
+		checkbox.checked = game.players.find((p) => p.id === player.id)?.helpsSoulmates ?? false;
 	}
 
 	async function remove(player: Player) {
@@ -87,9 +99,12 @@
 	{#if game.me.isOrganiser}
 		<p class="notice">{nl.players.saveYourLink}</p>
 		<p class="muted">{nl.players.shareHint}</p>
+		{#if canChooseHelpers}<p class="muted">{nl.players.helpsHint}</p>{/if}
 	{/if}
 	{#if game.status === 'started'}
 		<p class="muted">{nl.players.locked}</p>
+	{:else if game.soulmatesDrawn}
+		<p class="muted">{nl.players.lockedSoulmates}</p>
 	{:else if !game.me.isOrganiser}
 		<p class="muted">{nl.players.notOrganiser}</p>
 	{/if}
@@ -110,6 +125,8 @@
 			<button class="primary" disabled={busy}>{nl.players.add}</button>
 		</form>
 		<ImportPlayers {api} {refresh} />
+	{/if}
+	{#if game.status === 'setup'}
 		<details>
 			<summary>{nl.players.dashboardTitle}</summary>
 			<div class="stack">
@@ -156,6 +173,19 @@
 							<span class="muted">{nl.players.moderator}</span>
 						{/if}
 					</div>
+					{#if canChooseHelpers && player.isModerator}
+						<label class="row helps">
+							<input
+								type="checkbox"
+								checked={player.helpsSoulmates}
+								disabled={busy}
+								onchange={(event) => toggleHelper(player, event.currentTarget)}
+							/>
+							{nl.players.helps}
+						</label>
+					{:else if player.helpsSoulmates}
+						<p class="muted">{nl.players.helps}</p>
+					{/if}
 					{#if player.token || canEdit(player)}
 						<div class="row">
 							{#if player.token}
@@ -211,7 +241,8 @@
 		min-height: 2.25rem;
 	}
 
-	.player label {
+	.player label,
+	.helps {
 		min-height: 2.75rem;
 	}
 

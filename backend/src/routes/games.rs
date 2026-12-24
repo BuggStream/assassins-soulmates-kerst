@@ -80,6 +80,7 @@ struct PlayerRow {
     id: i64,
     name: String,
     is_moderator: bool,
+    helps_soulmates: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -103,25 +104,27 @@ pub async fn copy(
     require_started(&mut tx, viewer.game_id).await?;
     let game_id = insert_game(&mut tx, &name).await?;
 
-    let players: Vec<PlayerRow> =
-        sqlx::query_as("SELECT id, name, is_moderator FROM players WHERE game_id = ? ORDER BY id")
-            .bind(viewer.game_id)
-            .fetch_all(&mut *tx)
-            .await?;
+    let players: Vec<PlayerRow> = sqlx::query_as(
+        "SELECT id, name, is_moderator, helps_soulmates FROM players WHERE game_id = ? ORDER BY id",
+    )
+    .bind(viewer.game_id)
+    .fetch_all(&mut *tx)
+    .await?;
     let mut organiser_token = None;
     let mut new_ids: HashMap<i64, i64> = HashMap::new();
     for player in players {
         let token = player.is_moderator.then(new_token);
         let is_organiser = player.id == viewer.id;
         let new_id = sqlx::query(
-            "INSERT INTO players (game_id, name, is_moderator, is_organiser, token)
-             VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO players (game_id, name, is_moderator, is_organiser, token, helps_soulmates)
+             VALUES (?, ?, ?, ?, ?, ?)",
         )
         .bind(game_id)
         .bind(player.name)
         .bind(player.is_moderator)
         .bind(is_organiser)
         .bind(&token)
+        .bind(player.helps_soulmates)
         .execute(&mut *tx)
         .await?
         .last_insert_rowid();
@@ -146,6 +149,18 @@ pub async fn copy(
         .bind(mission.text)
         .bind(new_id(mission.target_id))
         .bind(new_id(mission.created_by))
+        .execute(&mut *tx)
+        .await?;
+    }
+    // Others could make themselves a helper in the copy, and read the codewords
+    // of the game they are still playing.
+    if viewer.helps_soulmates {
+        sqlx::query(
+            "INSERT INTO codewords (game_id, word)
+             SELECT ?, word FROM codewords WHERE game_id = ? ORDER BY id",
+        )
+        .bind(game_id)
+        .bind(viewer.game_id)
         .execute(&mut *tx)
         .await?;
     }

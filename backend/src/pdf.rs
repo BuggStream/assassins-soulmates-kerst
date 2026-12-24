@@ -82,6 +82,13 @@ pub struct Card {
     pub target: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct SoulmateCard {
+    pub code: String,
+    pub codeword: String,
+}
+
+/// The mission cards of Assassins.
 pub fn render(cards: &[Card]) -> anyhow::Result<Vec<u8>> {
     let cards: Vec<Card> = cards
         .iter()
@@ -91,9 +98,25 @@ pub fn render(cards: &[Card]) -> anyhow::Result<Vec<u8>> {
             target: card.target.as_deref().map(breakable),
         })
         .collect();
+    render_kind("missions", &cards)
+}
+
+pub fn render_soulmates(cards: &[SoulmateCard]) -> anyhow::Result<Vec<u8>> {
+    let cards: Vec<SoulmateCard> = cards
+        .iter()
+        .map(|card| SoulmateCard {
+            code: card.code.clone(),
+            codeword: breakable(&card.codeword),
+        })
+        .collect();
+    render_kind("soulmates", &cards)
+}
+
+fn render_kind<T: Serialize>(kind: &str, cards: &[T]) -> anyhow::Result<Vec<u8>> {
     // Passed as data, so nothing a user types is ever read as Typst markup.
     let mut inputs = Dict::new();
-    inputs.insert("cards".into(), serde_json::to_string(&cards)?.into_value());
+    inputs.insert("kind".into(), kind.into_value());
+    inputs.insert("cards".into(), serde_json::to_string(cards)?.into_value());
     let world = CardWorld {
         library: LazyHash::new(Library::builder().with_inputs(inputs).build()),
     };

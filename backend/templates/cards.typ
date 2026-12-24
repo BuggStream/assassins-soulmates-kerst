@@ -1,4 +1,4 @@
-// Mission cards: 2 x 3 per A4 page, fronts and backs on alternating pages.
+// Mission cards or Soulmates cards: 2 x 3 per A4 page, fronts and backs on alternating pages.
 // Backs are mirrored left to right, for double-sided printing that flips on
 // the long edge.
 
@@ -69,14 +69,14 @@
   ),
 )
 
-#let front(card) = face(
+#let mission-front(card) = face(
   "Topgeheime missie",
   card.code,
   [Uitgeschakeld? Geef je kaart aan degene die je te pakken nam.],
   fit(card.mission, 19pt, 8pt),
 )
 
-#let back(card) = face(
+#let mission-back(card) = face(
   "Doelwit",
   card.code,
   if card.target == none [Neem de naam over van je vorige kaart.] else [Laat niemand deze kaart zien.],
@@ -86,6 +86,48 @@
     fit(card.target, 30pt, 8pt, weight: "bold")
   },
 )
+
+#let soulmate-front(card) = face(
+  "Jouw codewoord",
+  card.code,
+  [Eén ander heeft hetzelfde codewoord: jouw soulmate.],
+  fit(card.codeword, 34pt, 8pt, weight: "bold"),
+)
+
+#let soulmate-back(card) = face(
+  "Zo speel je",
+  card.code,
+  [Houd deze kaart geheim.],
+  align(left, {
+    set text(size: 9pt)
+    enum(
+      spacing: 6.5pt,
+      body-indent: 4pt,
+      [Vind je soulmate zonder dat anderen het doorhebben. Laat je codewoord ongemerkt vallen. Nepwoorden mogen ook.],
+      [Denk je dat je je soulmate hebt gevonden? Laat onder vier ogen je kaart zien. Klopt het niet, dan zegt de ander alleen nee, *en kent die nu jouw woord*.],
+      [Gevonden? Houd het geheim en lever samen één antwoordformulier in.],
+      [Noteer daarop de codewoorden van anderen en wie bij wie hoort.],
+    )
+    v(11pt)
+    label[Punten]
+    v(6pt)
+    grid(
+      columns: (1fr, auto),
+      row-gutter: 4pt,
+      [Iedereen begint met], [*10*],
+      [Soulmate gevonden, scores samen], [elk *+5*],
+      [Juiste codewoord bij een persoon], [*+1*],
+      [Beide personen van een paar goed], [extra *+2*],
+      [Elk formulier waarop jouw codewoord goed staat], [*−2*],
+    )
+  }),
+)
+
+#let (front, back) = if sys.inputs.kind == "soulmates" {
+  (soulmate-front, soulmate-back)
+} else {
+  (mission-front, mission-back)
+}
 
 #let sheet(faces, stroke) = grid(
   columns: (card-width,) * columns-per-page,

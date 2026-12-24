@@ -96,7 +96,7 @@ impl TestApp {
         self.call(Method::DELETE, path, token, Value::Null).await
     }
 
-    async fn delete_mission(&self, path: &str, token: &str, seen: Value) -> Reply {
+    async fn delete_seen(&self, path: &str, token: &str, seen: Value) -> Reply {
         self.call(Method::DELETE, path, token, seen).await
     }
 
@@ -249,7 +249,7 @@ async fn a_hidden_mission_behaves_like_a_missing_one() {
             .await
             .fails(StatusCode::NOT_FOUND, "not_found");
         game.app
-            .delete_mission(&path, &game.anna, seen)
+            .delete_seen(&path, &game.anna, seen)
             .await
             .fails(StatusCode::NOT_FOUND, "not_found");
     }
@@ -260,7 +260,7 @@ async fn a_hidden_mission_behaves_like_a_missing_one() {
     let body = json!({ "text": "beter", "targetId": anna, "seen": seen });
     game.app.patch(&path, &game.bram, body).await.ok();
     let seen = json!({ "text": "beter", "targetId": anna });
-    game.app.delete_mission(&path, &game.bram, seen).await.ok();
+    game.app.delete_seen(&path, &game.bram, seen).await.ok();
 }
 
 #[tokio::test]
@@ -309,7 +309,7 @@ async fn an_edit_or_removal_never_discards_a_newer_version() {
         .await
         .fails(StatusCode::CONFLICT, "mission_changed");
     game.app
-        .delete_mission(&path, &game.anna, first)
+        .delete_seen(&path, &game.anna, first)
         .await
         .fails(StatusCode::CONFLICT, "mission_changed");
     let mission = game.app.view(&game.anna).await["missions"][0].clone();
@@ -320,7 +320,7 @@ async fn an_edit_or_removal_never_discards_a_newer_version() {
     let body = edit("nieuw", None, seen);
     game.app.patch(&path, &game.anna, body).await.ok();
     let seen = json!({ "text": "nieuw", "targetId": null });
-    game.app.delete_mission(&path, &game.anna, seen).await.ok();
+    game.app.delete_seen(&path, &game.anna, seen).await.ok();
 }
 
 #[tokio::test]
@@ -477,7 +477,7 @@ async fn games_are_separate() {
     for reply in [
         game.app.delete(&format!("/players/{cees}"), eva).await,
         game.app
-            .delete_mission(
+            .delete_seen(
                 &format!("/missions/{mission}"),
                 eva,
                 json!({ "text": "x", "targetId": null }),
@@ -1721,4 +1721,776 @@ async fn the_admin_can_delete_a_game_with_everything_in_it() {
     }
     assert_eq!(game.app.count("players").await, 4);
     assert_eq!(game.app.count("missions").await, 6);
+}
+
+/// Soulmates on top of [`Game`]: Bram helps, and everybody else plays it.
+struct Soulmates {
+    game: Game,
+}
+
+impl Soulmates {
+    /// Six players, and codewords for their three pairs and `spares` more.
+    async fn new(spares: usize) -> Self {
+        let game = Game::new().await;
+        for name in ["Eva", "Fien", "Gijs"] {
+            game.app
+                .post("/players", &game.anna, json!({ "name": name }))
+                .await
+                .ok();
+        }
+        let soulmates = Self { game };
+        soulmates
+            .change(&soulmates.game.anna, "Bram", json!({ "helps": true }))
+            .await
+            .ok();
+        for n in 1..=3 + spares {
+            soulmates.add_word(&format!("GEHEIMWOORD-{n}")).await.ok();
+        }
+        soulmates
+    }
+
+    async fn change(&self, token: &str, name: &str, body: Value) -> Reply {
+        let path = format!("/players/{}/soulmates", self.game.id(name).await);
+        self.game.app.patch(&path, token, body).await
+    }
+
+    async fn absent(&self, name: &str, absent: bool) {
+        self.change(&self.game.bram, name, json!({ "absent": absent }))
+            .await
+            .ok();
+    }
+
+    async fn add_word(&self, word: &str) -> Reply {
+        let body = json!({ "word": word });
+        self.game
+            .app
+            .post("/codewords", &self.game.bram, body)
+            .await
+    }
+
+    async fn post(&self, path: &str) -> Reply {
+        self.game.app.post(path, &self.game.bram, Value::Null).await
+    }
+
+    /// Bram plays as the soulmate of this player.
+    async fn stand_in(&self, name: &str) -> Reply {
+        self.post(&format!("/players/{}/stand-in", self.game.id(name).await))
+            .await
+    }
+
+    async fn stop_standing_in(&self, name: &str) -> Reply {
+        let path = format!("/players/{}/stand-in", self.game.id(name).await);
+        self.game.app.delete(&path, &self.game.bram).await
+    }
+
+    async fn undo(&self, confirm: &str) -> Reply {
+        let body = json!({ "confirmName": confirm });
+        let app = &self.game.app;
+        app.post("/soulmates/undo", &self.game.bram, body).await
+    }
+
+    /// What helpers see.
+    async fn view(&self) -> Value {
+        self.game.app.view(&self.game.bram).await["soulmates"].clone()
+    }
+
+    /// The names in each pair, as shown to helpers.
+    async fn pairs(&self) -> Vec<[String; 2]> {
+        let view = self.game.app.view(&self.game.bram).await;
+        let name = |id: &Value| {
+            let players = view["players"].as_array().unwrap();
+            let player = players.iter().find(|p| p["id"] == *id).unwrap();
+            player["name"].as_str().unwrap().to_owned()
+        };
+        view["soulmates"]["pairs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pair| {
+                assert_eq!(pair["players"].as_array().unwrap().len(), 2);
+                [name(&pair["players"][0]), name(&pair["players"][1])]
+            })
+            .collect()
+    }
+
+    /// The word on the card that is valid for this player, as printed.
+    async fn word_of(&self, name: &str) -> String {
+        let code = self.codes_of(name).await.pop().unwrap();
+        sqlx::query_scalar(
+            "SELECT word FROM soulmate_cards c JOIN codewords w ON w.id = c.codeword_id
+             WHERE code = ?",
+        )
+        .bind(code)
+        .fetch_one(&self.game.app.db)
+        .await
+        .unwrap()
+    }
+
+    async fn alone(&self) -> Vec<String> {
+        let view = self.view().await;
+        names(&view["alone"]).into_iter().map(Into::into).collect()
+    }
+
+    async fn codes_of(&self, name: &str) -> Vec<String> {
+        player_codes(&self.view().await, name)
+    }
+}
+
+fn player_codes(soulmates: &Value, name: &str) -> Vec<String> {
+    let holders = soulmates["holders"].as_array().unwrap();
+    let holder = holders.iter().find(|h| h["name"] == name).unwrap();
+    serde_json::from_value(holder["codes"].clone()).unwrap()
+}
+
+#[tokio::test]
+async fn soulmates_are_drawn_once_everything_is_ready() {
+    let soulmates = Soulmates::new(0).await;
+    let view = soulmates.view().await;
+    assert_eq!(view["status"], "setup");
+    assert_eq!(view["playing"], 6);
+    assert_eq!(view["ready"], true);
+
+    // An odd number of players, although there are enough codewords.
+    soulmates.absent("Cees", true).await;
+    assert_eq!(soulmates.view().await["ready"], false);
+    soulmates
+        .post("/soulmates/draw")
+        .await
+        .fails(StatusCode::CONFLICT, "soulmates_not_ready");
+    soulmates.absent("Cees", false).await;
+
+    // Too few codewords.
+    let word = soulmates.view().await["codewords"][0].clone();
+    assert_eq!(word["word"], "GEHEIMWOORD-3");
+    let path = format!("/codewords/{}", word["id"]);
+    let game = &soulmates.game;
+    let seen = json!({ "word": word["word"] });
+    game.app
+        .delete_seen(&path, &game.bram, seen.clone())
+        .await
+        .ok();
+    // The next codeword gets the same id, so an outdated screen shows another one.
+    soulmates.add_word("Oliebol").await.ok();
+    assert_eq!(soulmates.view().await["codewords"][0]["id"], word["id"]);
+    game.app
+        .delete_seen(&path, &game.bram, seen)
+        .await
+        .fails(StatusCode::NOT_FOUND, "not_found");
+    game.app
+        .delete_seen(&path, &game.bram, json!({ "word": "Oliebol" }))
+        .await
+        .ok();
+    soulmates
+        .post("/soulmates/draw")
+        .await
+        .fails(StatusCode::CONFLICT, "soulmates_not_ready");
+    soulmates.add_word("Pantoffel").await.ok();
+    soulmates.add_word("Reserve").await.ok();
+
+    soulmates.post("/soulmates/draw").await.ok();
+    soulmates
+        .post("/soulmates/draw")
+        .await
+        .fails(StatusCode::CONFLICT, "soulmates_drawn");
+    let view = soulmates.view().await;
+    assert_eq!(view["status"], "drawn");
+    assert_eq!(names(&view["holders"]).len(), 6);
+    assert!(!names(&view["holders"]).contains(&"Bram"));
+    assert_eq!(view["spares"].as_array().unwrap().len(), 1);
+    assert_eq!(view["alone"], json!([]));
+
+    let mut codes = HashSet::new();
+    for [one, other] in soulmates.pairs().await {
+        assert_eq!(
+            soulmates.word_of(&one).await,
+            soulmates.word_of(&other).await
+        );
+        codes.extend(soulmates.codes_of(&one).await);
+        codes.extend(soulmates.codes_of(&other).await);
+    }
+    assert_eq!(codes.len(), 6);
+}
+
+#[tokio::test]
+async fn codewords_are_unique_and_locked_after_the_draw() {
+    let soulmates = Soulmates::new(0).await;
+    soulmates.add_word("  Eén   crème ").await.ok();
+    soulmates
+        .add_word("EÉN CRÈME")
+        .await
+        .fails(StatusCode::CONFLICT, "codeword_taken");
+    soulmates
+        .add_word(" ")
+        .await
+        .fails(StatusCode::UNPROCESSABLE_ENTITY, "codeword_empty");
+    soulmates
+        .add_word(&"x".repeat(29))
+        .await
+        .fails(StatusCode::UNPROCESSABLE_ENTITY, "codeword_too_long");
+
+    let word = soulmates.view().await["codewords"][0].clone();
+    let path = format!("/codewords/{}", word["id"]);
+    soulmates.post("/soulmates/draw").await.ok();
+    let game = &soulmates.game;
+    for reply in [
+        soulmates.add_word("Nieuw").await,
+        game.app
+            .delete_seen(&path, &game.bram, json!({ "word": word["word"] }))
+            .await,
+    ] {
+        reply.fails(StatusCode::CONFLICT, "soulmates_drawn");
+    }
+}
+
+/// Anna organises, but plays Soulmates. So does Hugo, another moderator.
+#[tokio::test]
+async fn moderators_who_play_soulmates_learn_nothing_about_it() {
+    let soulmates = Soulmates::new(2).await;
+    let game = &soulmates.game;
+    let hugo = json!({ "name": "Hugo", "isModerator": true });
+    game.app.post("/players", &game.anna, hugo).await.ok();
+    game.app
+        .post("/players", &game.anna, json!({ "name": "Ilse" }))
+        .await
+        .ok();
+    soulmates.add_word("GEHEIMWOORD-X").await.ok();
+    let view = game.app.view(&game.anna).await;
+    let hugo = player(&view, "Hugo")["token"].as_str().unwrap().to_owned();
+    let word = soulmates.view().await["codewords"][0].clone();
+    let seen = json!({ "word": word["word"] });
+    let word = format!("/codewords/{}", word["id"]);
+    let stand_in = format!("/players/{}/stand-in", game.id("Cees").await);
+    let cees = format!("/players/{}/soulmates", game.id("Cees").await);
+
+    let check = async |drawn: bool| {
+        let mut codes = vec![];
+        if drawn {
+            for holder in soulmates.view().await["holders"].as_array().unwrap() {
+                codes.push(holder["codes"][0].as_str().unwrap().to_owned());
+            }
+        }
+        for token in [&game.anna, &hugo] {
+            let reply = game.app.get("/game", token).await.ok();
+            assert!(reply.json().get("soulmates").is_none());
+            assert_eq!(reply.json()["soulmatesDrawn"], drawn);
+            assert!(!reply.text().contains("GEHEIMWOORD"));
+            assert!(codes.iter().all(|code| !reply.text().contains(code)));
+            let name = json!({ "confirmName": "Kerst 2026" });
+            for reply in [
+                game.app
+                    .post("/codewords", token, json!({ "word": "GEHEIMWOORD-1" }))
+                    .await,
+                game.app.delete_seen(&word, token, seen.clone()).await,
+                game.app.post(&stand_in, token, Value::Null).await,
+                game.app.delete(&stand_in, token).await,
+                game.app.post("/soulmates/draw", token, Value::Null).await,
+                game.app
+                    .post("/soulmates/replace", token, Value::Null)
+                    .await,
+                game.app.post("/soulmates/undo", token, name).await,
+                game.app.get("/soulmates/cards.pdf", token).await,
+                game.app
+                    .patch(&cees, token, json!({ "absent": true }))
+                    .await,
+            ] {
+                reply.fails(StatusCode::FORBIDDEN, "helpers_only");
+            }
+        }
+    };
+    check(false).await;
+    soulmates.post("/soulmates/draw").await.ok();
+    check(true).await;
+    // The scoreboard is for everybody.
+    let token = game.dashboard_token().await;
+    let dashboard = game.app.get("/dashboard", &token).await.ok();
+    assert!(!dashboard.text().contains("GEHEIMWOORD"));
+    // Nobody can become a helper now to have a look.
+    for name in ["Anna", "Hugo"] {
+        soulmates
+            .change(&game.anna, name, json!({ "helps": true }))
+            .await
+            .fails(StatusCode::CONFLICT, "soulmates_drawn");
+    }
+}
+
+#[tokio::test]
+async fn the_organiser_chooses_helpers_among_the_moderators() {
+    let soulmates = Soulmates::new(0).await;
+    let game = &soulmates.game;
+    soulmates
+        .change(&game.bram, "Anna", json!({ "helps": true }))
+        .await
+        .fails(StatusCode::FORBIDDEN, "organiser_only");
+    soulmates
+        .change(&game.anna, "Cees", json!({ "helps": true }))
+        .await
+        .fails(StatusCode::NOT_FOUND, "not_found");
+    // A helper doesn't play, so can't be missed either.
+    soulmates
+        .change(&game.bram, "Bram", json!({ "absent": true }))
+        .await
+        .fails(StatusCode::NOT_FOUND, "not_found");
+
+    // The organiser can help too, also when marked absent before.
+    soulmates.absent("Anna", true).await;
+    soulmates
+        .change(&game.anna, "Anna", json!({ "helps": true }))
+        .await
+        .ok();
+    let for_anna = game.app.view(&game.anna).await;
+    assert_eq!(for_anna["me"]["helpsSoulmates"], true);
+    assert_eq!(for_anna["soulmates"]["absent"], json!([]));
+    assert_eq!(for_anna["soulmates"]["playing"], 5);
+
+    // Without the moderator role there is no helper role, also when it returns.
+    let bram = format!("/players/{}", game.id("Bram").await);
+    for is_moderator in [false, true] {
+        let body = json!({ "isModerator": is_moderator });
+        game.app.patch(&bram, &game.anna, body).await.ok();
+        let view = game.app.view(&game.anna).await;
+        assert_eq!(player(&view, "Bram")["helpsSoulmates"], false);
+        assert_eq!(view["soulmates"]["playing"], 6);
+    }
+}
+
+#[tokio::test]
+async fn players_are_locked_as_long_as_either_game_is_drawn() {
+    let soulmates = Soulmates::new(0).await;
+    let game = &soulmates.game;
+    game.fill().await;
+    for text in ["ALGEMEEN-3", "ALGEMEEN-4", "ALGEMEEN-5"] {
+        game.app.add_mission(&game.anna, text, None).await;
+    }
+    let cees = format!("/players/{}", game.id("Cees").await);
+    let changes = async |code: &str| {
+        let name = json!({ "name": "Zoë" });
+        for reply in [
+            game.app.post("/players", &game.anna, name.clone()).await,
+            game.app
+                .post("/players/import", &game.anna, json!({ "names": ["Zoë"] }))
+                .await,
+            game.app.patch(&cees, &game.anna, name).await,
+            game.app.delete(&cees, &game.anna).await,
+        ] {
+            reply.fails(StatusCode::CONFLICT, code);
+        }
+    };
+
+    soulmates.post("/soulmates/draw").await.ok();
+    changes("soulmates_drawn").await;
+    // Missions have nothing to do with it.
+    game.app.add_mission(&game.anna, "ALGEMEEN-6", None).await;
+    let drawn = soulmates.view().await;
+    game.start().await;
+    changes("already_started").await;
+    let name = json!({ "confirmName": "Kerst 2026" });
+    game.app.post("/game/reopen", &game.anna, name).await.ok();
+    changes("soulmates_drawn").await;
+    assert_eq!(soulmates.view().await, drawn);
+
+    // The other way around: undoing Soulmates leaves the missions alone.
+    game.start().await;
+    let circle_before = circle(game).await;
+    soulmates
+        .undo("Pasen")
+        .await
+        .fails(StatusCode::UNPROCESSABLE_ENTITY, "wrong_confirmation");
+    soulmates.undo("kerst 2026").await.ok();
+    soulmates
+        .undo("kerst 2026")
+        .await
+        .fails(StatusCode::CONFLICT, "soulmates_not_drawn");
+    assert_eq!(circle(game).await, circle_before);
+    assert_eq!(
+        soulmates.view().await["codewords"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    // Helpers can still change, and there can be a new draw.
+    soulmates
+        .change(&game.anna, "Anna", json!({ "helps": true }))
+        .await
+        .ok();
+    soulmates.absent("Cees", true).await;
+    soulmates.post("/soulmates/draw").await.ok();
+    assert_eq!(soulmates.pairs().await.len(), 2);
+    changes("already_started").await;
+}
+
+#[tokio::test]
+async fn spare_pairs_replace_absent_soulmates() {
+    let soulmates = Soulmates::new(1).await;
+    let pairs = {
+        soulmates.post("/soulmates/draw").await.ok();
+        soulmates.pairs().await
+    };
+    let [[a, a2], [b, b2], [c, _]] = [&pairs[0], &pairs[1], &pairs[2]];
+    soulmates
+        .post("/soulmates/replace")
+        .await
+        .fails(StatusCode::CONFLICT, "nobody_to_pair");
+
+    soulmates.absent(a, true).await;
+    assert_eq!(soulmates.alone().await, [a2.as_str()]);
+    let other_code = soulmates.view().await["alone"][0]["otherCode"].clone();
+    assert_eq!(json!(soulmates.codes_of(a).await), json!([other_code]));
+    soulmates
+        .post("/soulmates/replace")
+        .await
+        .fails(StatusCode::CONFLICT, "nobody_to_pair");
+    // Shows up after all, and then really doesn't come.
+    soulmates.absent(a, false).await;
+    assert_eq!(soulmates.view().await["alone"], json!([]));
+    soulmates.absent(a, true).await;
+    soulmates.absent(b, true).await;
+    let view = soulmates.view().await;
+    let mut both = vec![a2.clone(), b2.clone()];
+    both.sort();
+    assert_eq!(soulmates.alone().await, both);
+    let spare = view["spares"][0].clone();
+    let old_code = soulmates.codes_of(a2).await;
+
+    soulmates.post("/soulmates/replace").await.ok();
+    let view = soulmates.view().await;
+    assert_eq!(view["alone"], json!([]));
+    assert_eq!(view["spares"], json!([]));
+    assert_eq!(pairs.len() - 1, soulmates.pairs().await.len());
+    for name in [a2, b2] {
+        assert_eq!(soulmates.word_of(name).await, spare["word"]);
+    }
+    let codes = soulmates.codes_of(a2).await;
+    assert_eq!(codes.len(), 2);
+    assert_eq!(codes[0], old_code[0]);
+    assert!(
+        spare["codes"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(codes[1]))
+    );
+
+    // Now a comes too late, and somebody else leaves: nothing left to hand out.
+    soulmates.absent(a, false).await;
+    assert_eq!(soulmates.alone().await, [a.as_str()]);
+    let other_code = soulmates.view().await["alone"][0]["otherCode"].clone();
+    assert_eq!(other_code, old_code[0]);
+    // The helpers can still look up this codeword to check the forms.
+    let word = soulmates.word_of(a).await;
+    let a_id = soulmates.game.id(a).await;
+    let view = soulmates.view().await;
+    let pairs_now = view["pairs"].as_array().unwrap();
+    assert!(pairs_now.contains(&json!({ "word": word, "players": [a_id] })));
+    soulmates.absent(c, true).await;
+    assert_eq!(soulmates.view().await["alone"].as_array().unwrap().len(), 2);
+    soulmates
+        .post("/soulmates/replace")
+        .await
+        .fails(StatusCode::CONFLICT, "no_spare_pair_left");
+}
+
+#[tokio::test]
+async fn one_player_is_left_over_when_an_odd_number_is_alone() {
+    let soulmates = Soulmates::new(2).await;
+    soulmates.post("/soulmates/draw").await.ok();
+    for [one, _] in soulmates.pairs().await {
+        soulmates.absent(&one, true).await;
+    }
+    soulmates.post("/soulmates/replace").await.ok();
+    let view = soulmates.view().await;
+    assert_eq!(view["alone"].as_array().unwrap().len(), 1);
+    assert_eq!(view["spares"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn helpers_can_download_the_soulmates_cards() {
+    let soulmates = Soulmates::new(1).await;
+    let game = &soulmates.game;
+    game.app
+        .get("/soulmates/cards.pdf", &game.bram)
+        .await
+        .fails(StatusCode::CONFLICT, "soulmates_not_drawn");
+    soulmates.post("/soulmates/draw").await.ok();
+    let reply = game.app.get("/soulmates/cards.pdf", &game.bram).await.ok();
+    assert!(reply.bytes.starts_with(b"%PDF"));
+}
+
+#[tokio::test]
+async fn soulmates_are_copied_without_the_draw_and_deleted_with_the_game() {
+    let soulmates = Soulmates::new(1).await;
+    let game = &soulmates.game;
+    game.fill().await;
+    for text in ["ALGEMEEN-3", "ALGEMEEN-4", "ALGEMEEN-5"] {
+        game.app.add_mission(&game.anna, text, None).await;
+    }
+    let words = |view: &Value| -> Vec<Value> {
+        let words = view["codewords"].as_array().unwrap();
+        words.iter().map(|word| word["word"].clone()).collect()
+    };
+    let before = words(&soulmates.view().await);
+    game.start().await;
+    soulmates.post("/soulmates/draw").await.ok();
+    let [name, other] = &soulmates.pairs().await[0];
+    soulmates.absent(name, true).await;
+    soulmates.stand_in(other).await.ok();
+
+    let copy = game
+        .app
+        .post("/game/copy", &game.bram, json!({ "name": "Kopie" }))
+        .await
+        .ok()
+        .json();
+    let copied = game.app.view(copy["token"].as_str().unwrap()).await;
+    assert_eq!(copied["soulmatesDrawn"], false);
+    let for_bram = copied["soulmates"].clone();
+    assert_eq!(for_bram["status"], "setup");
+    assert_eq!(for_bram["absent"], json!([]));
+    assert_eq!(words(&for_bram), before);
+
+    let admin = game.app.admin().await;
+    let path = format!("/admin/games/{}", game.dashboard_token().await);
+    game.app.delete(&path, &admin).await.ok();
+    assert_eq!(game.app.count("soulmate_cards").await, 0);
+    assert_eq!(game.app.count("codewords").await, 4);
+}
+
+/// Anna plays, but becomes the organiser of the copy and can help there.
+#[tokio::test]
+async fn copying_a_game_does_not_reveal_its_codewords_to_players() {
+    let soulmates = Soulmates::new(1).await;
+    let game = &soulmates.game;
+    game.fill().await;
+    for text in ["ALGEMEEN-3", "ALGEMEEN-4", "ALGEMEEN-5"] {
+        game.app.add_mission(&game.anna, text, None).await;
+    }
+    game.start().await;
+    soulmates.post("/soulmates/draw").await.ok();
+    let copy = game
+        .app
+        .post("/game/copy", &game.anna, json!({ "name": "Kopie" }))
+        .await
+        .ok()
+        .json();
+    let anna = copy["token"].as_str().unwrap();
+    let view = game.app.view(anna).await;
+    assert_eq!(player(&view, "Bram")["helpsSoulmates"], true);
+    let path = format!("/players/{}/soulmates", view["me"]["id"]);
+    game.app
+        .patch(&path, anna, json!({ "helps": true }))
+        .await
+        .ok();
+    let view = game.app.view(anna).await;
+    assert_eq!(view["soulmates"]["codewords"], json!([]));
+}
+
+#[tokio::test]
+async fn somebody_absent_during_the_draw_can_still_join() {
+    let soulmates = Soulmates::new(1).await;
+    soulmates.absent("Cees", true).await;
+    soulmates.absent("Daan", true).await;
+    soulmates.post("/soulmates/draw").await.ok();
+    assert!(soulmates.codes_of("Cees").await.is_empty());
+    assert!(soulmates.alone().await.is_empty());
+
+    soulmates.absent("Cees", false).await;
+    let view = soulmates.view().await;
+    assert_eq!(
+        view["alone"],
+        json!([{ "id": soulmates.game.id("Cees").await, "name": "Cees", "otherCode": null }])
+    );
+    // Together with somebody whose soulmate leaves.
+    let [one, other] = soulmates.pairs().await[0].clone();
+    soulmates.absent(&one, true).await;
+    soulmates.post("/soulmates/replace").await.ok();
+    assert!(soulmates.alone().await.is_empty());
+    assert_eq!(
+        soulmates.word_of("Cees").await,
+        soulmates.word_of(&other).await
+    );
+    assert_eq!(soulmates.codes_of("Cees").await.len(), 1);
+    assert_eq!(soulmates.codes_of(&other).await.len(), 2);
+}
+
+#[tokio::test]
+async fn soulmates_of_other_games_are_out_of_reach() {
+    let soulmates = Soulmates::new(0).await;
+    let game = &soulmates.game;
+    let body = json!({ "name": "Ander", "organiserName": "Olga", "password": "kerst" });
+    let olga = game.app.post("/games", "", body).await.ok().json();
+    let olga = olga["token"].as_str().unwrap();
+    let me = game.app.view(olga).await["me"]["id"].clone();
+    let path = format!("/players/{me}/soulmates");
+    let helps = json!({ "helps": true });
+    game.app.patch(&path, olga, helps.clone()).await.ok();
+
+    let word = soulmates.view().await["codewords"][0].clone();
+    let seen = json!({ "word": word["word"] });
+    let word = format!("/codewords/{}", word["id"]);
+    let bram = format!("/players/{}/soulmates", game.id("Bram").await);
+    let cees = format!("/players/{}/soulmates", game.id("Cees").await);
+    for reply in [
+        game.app.delete_seen(&word, olga, seen).await,
+        game.app.patch(&bram, olga, helps).await,
+        game.app.patch(&cees, olga, json!({ "absent": true })).await,
+    ] {
+        reply.fails(StatusCode::NOT_FOUND, "not_found");
+    }
+    soulmates.post("/soulmates/draw").await.ok();
+    let for_olga = game.app.view(olga).await;
+    // Nor can she stand in there, once she has a draw of her own.
+    let names = json!({ "names": ["P", "Q", "R", "S"] });
+    game.app.post("/players/import", olga, names).await.ok();
+    for word in ["Een", "Twee"] {
+        let body = json!({ "word": word });
+        game.app.post("/codewords", olga, body).await.ok();
+    }
+    game.app
+        .post("/soulmates/draw", olga, Value::Null)
+        .await
+        .ok();
+    let [one, other] = soulmates.pairs().await[0].clone();
+    soulmates.absent(&one, true).await;
+    let path = format!("/players/{}/stand-in", game.id(&other).await);
+    game.app
+        .post(&path, olga, Value::Null)
+        .await
+        .fails(StatusCode::CONFLICT, "not_alone");
+    soulmates.stand_in(&other).await.ok();
+    game.app
+        .delete(&path, olga)
+        .await
+        .fails(StatusCode::NOT_FOUND, "not_found");
+    assert_eq!(for_olga["soulmatesDrawn"], false);
+    assert_eq!(for_olga["soulmates"]["codewords"], json!([]));
+}
+
+#[tokio::test]
+async fn a_helper_stands_in_for_an_absent_soulmate() {
+    let soulmates = Soulmates::new(1).await;
+    soulmates.post("/soulmates/draw").await.ok();
+    let pairs = soulmates.pairs().await;
+    let [[a, a2], [b, b2]] = [&pairs[0], &pairs[1]];
+    soulmates
+        .stand_in(a2)
+        .await
+        .fails(StatusCode::CONFLICT, "not_alone");
+    soulmates.absent(a, true).await;
+    soulmates.stand_in(a2).await.ok();
+    soulmates
+        .stand_in(a2)
+        .await
+        .fails(StatusCode::CONFLICT, "not_alone");
+
+    let view = soulmates.view().await;
+    let code = soulmates.codes_of(a2).await;
+    let helper_code = soulmates.codes_of(a).await;
+    let ids = [soulmates.game.id(a2).await, soulmates.game.id("Bram").await];
+    assert_eq!(view["alone"], json!([]));
+    assert_eq!(
+        view["standIns"],
+        json!([{
+            "playerId": ids[0], "name": a2, "code": code[0],
+            "helper": "Bram", "helperCode": helper_code[0],
+        }])
+    );
+    let word = soulmates.word_of(a2).await;
+    let pair = view["pairs"].as_array().unwrap().iter();
+    let mut pair = pair.filter(|pair| pair["word"] == word);
+    let players = pair.next().unwrap()["players"].as_array().unwrap().clone();
+    assert_eq!(players.len(), 2);
+    assert!(ids.iter().all(|id| players.contains(&json!(id))));
+
+    // Somebody else is left alone, but this pair stays as it is.
+    soulmates.absent(b, true).await;
+    assert_eq!(soulmates.alone().await, [b2.as_str()]);
+    soulmates
+        .post("/soulmates/replace")
+        .await
+        .fails(StatusCode::CONFLICT, "nobody_to_pair");
+
+    // The real soulmate shows up after all.
+    soulmates.absent(a, false).await;
+    assert_eq!(soulmates.view().await["standIns"], json!([]));
+    assert_eq!(soulmates.alone().await, [b2.as_str()]);
+    // Without a stand-in, both can get a spare pair.
+    soulmates.absent(a, true).await;
+    soulmates.stand_in(a2).await.ok();
+    soulmates.stop_standing_in(a2).await.ok();
+    soulmates
+        .stop_standing_in(a2)
+        .await
+        .fails(StatusCode::NOT_FOUND, "not_found");
+    assert_eq!(soulmates.alone().await.len(), 2);
+    soulmates.post("/soulmates/replace").await.ok();
+    assert!(soulmates.alone().await.is_empty());
+
+    // With the old card of somebody who has a new one.
+    soulmates.absent(a, false).await;
+    soulmates.stand_in(a).await.ok();
+    let view = soulmates.view().await;
+    assert_eq!(view["standIns"][0]["helperCode"], json!(code[0]));
+    soulmates.undo("Kerst 2026").await.ok();
+}
+
+#[tokio::test]
+async fn a_helper_shares_a_spare_pair_with_a_late_arrival() {
+    let soulmates = Soulmates::new(1).await;
+    soulmates.absent("Cees", true).await;
+    soulmates.absent("Daan", true).await;
+    soulmates.post("/soulmates/draw").await.ok();
+    // Two pairs play, so two codewords are left.
+    let spares = soulmates.view().await["spares"].clone();
+    assert_eq!(spares.as_array().unwrap().len(), 2);
+    soulmates.absent("Cees", false).await;
+    soulmates.stand_in("Cees").await.ok();
+
+    let view = soulmates.view().await;
+    assert_eq!(view["spares"].as_array().unwrap().len(), 1);
+    let used = spares.as_array().unwrap().iter();
+    let mut used = used.filter(|spare| **spare != view["spares"][0]);
+    let mut codes = vec![
+        view["standIns"][0]["code"].clone(),
+        view["standIns"][0]["helperCode"].clone(),
+    ];
+    codes.sort_by_key(|code| code.to_string());
+    assert_eq!(json!(codes), used.next().unwrap()["codes"]);
+    assert_eq!(
+        json!(soulmates.codes_of("Cees").await)
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Another late arrival doesn't get those cards.
+    soulmates.absent("Daan", false).await;
+    assert_eq!(soulmates.alone().await, ["Daan"]);
+    // When the helper stops, both share the last spare pair.
+    soulmates.stop_standing_in("Cees").await.ok();
+    assert_eq!(soulmates.alone().await, ["Cees", "Daan"]);
+    soulmates.post("/soulmates/replace").await.ok();
+    assert!(soulmates.alone().await.is_empty());
+    assert_eq!(
+        soulmates.word_of("Cees").await,
+        soulmates.word_of("Daan").await
+    );
+    assert_eq!(soulmates.view().await["spares"], json!([]));
+
+    // Nothing left for somebody without a card.
+    soulmates.undo("Kerst 2026").await.ok();
+    let words = soulmates.view().await["codewords"].clone();
+    for word in &words.as_array().unwrap()[..2] {
+        let path = format!("/codewords/{}", word["id"]);
+        let seen = json!({ "word": word["word"] });
+        let game = &soulmates.game;
+        game.app.delete_seen(&path, &game.bram, seen).await.ok();
+    }
+    soulmates.absent("Cees", true).await;
+    soulmates.absent("Daan", true).await;
+    soulmates.post("/soulmates/draw").await.ok();
+    soulmates.absent("Cees", false).await;
+    soulmates
+        .stand_in("Cees")
+        .await
+        .fails(StatusCode::CONFLICT, "no_spare_pair_left");
 }

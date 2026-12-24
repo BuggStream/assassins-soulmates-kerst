@@ -7,6 +7,8 @@
 	import MissionsTab from '#lib/components/MissionsTab.svelte';
 	import PlayTab from '#lib/components/PlayTab.svelte';
 	import PlayersTab from '#lib/components/PlayersTab.svelte';
+	import SoulmatesDrawn from '#lib/components/SoulmatesDrawn.svelte';
+	import SoulmatesSetup from '#lib/components/SoulmatesSetup.svelte';
 	import StartTab from '#lib/components/StartTab.svelte';
 	import { nl } from '#lib/nl.ts';
 	import { rememberLink } from '#lib/recent.ts';
@@ -20,10 +22,11 @@
 	let failure = $state<ApiError | null>(null);
 	let chosen = $state<Tab | null>(null);
 
+	const soulmatesTab = $derived<Tab[]>(game?.soulmates ? ['soulmates'] : []);
 	const tabs = $derived<Tab[]>(
 		game?.status === 'started'
-			? ['play', 'cards', 'players', 'manage']
-			: ['players', 'missions', 'start']
+			? ['play', 'cards', ...soulmatesTab, 'players', 'manage']
+			: ['players', 'missions', 'start', ...soulmatesTab]
 	);
 	// Until somebody is out, handing out the cards is what matters.
 	const fallback = $derived<Tab>(
@@ -95,6 +98,12 @@
 
 	{#if tab === 'players'}
 		<PlayersTab {game} {api} {refresh} />
+	{:else if tab === 'soulmates' && game.soulmates}
+		{#if game.soulmates.status === 'drawn'}
+			<SoulmatesDrawn {game} soulmates={game.soulmates} {api} {refresh} />
+		{:else}
+			<SoulmatesSetup {game} soulmates={game.soulmates} {api} {refresh} />
+		{/if}
 	{:else if game.status === 'started'}
 		{#if tab === 'cards'}
 			<CardsTab {game} {api} />
@@ -135,9 +144,11 @@
 
 	/* Dossier tabs that sit on top of the paper. */
 	nav button {
-		flex: 1;
+		flex: 1 1 auto;
 		min-width: 0;
 		padding-inline: 0.25rem;
+		/* Five tabs have to fit on a phone. */
+		font-size: min(0.95rem, 3.9vw);
 		border: 0;
 		border-radius: 6px 6px 0 0;
 		background: var(--night-soft);

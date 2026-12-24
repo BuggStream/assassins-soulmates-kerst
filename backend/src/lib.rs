@@ -8,6 +8,7 @@ pub mod input;
 pub mod pdf;
 pub mod progress;
 pub mod routes;
+pub mod soulmates;
 pub mod visibility;
 
 use std::{path::Path, sync::Arc, time::Duration};

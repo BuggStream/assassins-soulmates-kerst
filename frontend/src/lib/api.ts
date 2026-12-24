@@ -65,6 +65,23 @@ export function gameApi(token: string) {
 		updatePlayer: (id: number, change: { name?: string; isModerator?: boolean }) =>
 			send('PATCH', `/players/${id}`, change),
 		deletePlayer: (id: number) => send('DELETE', `/players/${id}`),
+		/** Only the organiser chooses who helps with Soulmates. */
+		setHelper: (id: number, helps: boolean) => send('PATCH', `/players/${id}/soulmates`, { helps }),
+		/** This and everything below about Soulmates is only for helpers. */
+		setAbsent: (id: number, absent: boolean) =>
+			send('PATCH', `/players/${id}/soulmates`, { absent }),
+		addCodeword: (word: string) => send('POST', '/codewords', { word }),
+		/** `word` is what the helper saw; the server refuses if it is another one by now. */
+		deleteCodeword: (id: number, word: string) => send('DELETE', `/codewords/${id}`, { word }),
+		drawSoulmates: () => send('POST', '/soulmates/draw'),
+		undoSoulmates: (confirmName: string) => send('POST', '/soulmates/undo', { confirmName }),
+		/** Gives spare pairs to players whose soulmate is absent. */
+		replaceSoulmates: () => send('POST', '/soulmates/replace'),
+		/** The viewer plays as the soulmate of this player, who has none. */
+		standIn: (playerId: number) => send('POST', `/players/${playerId}/stand-in`),
+		stopStandingIn: (playerId: number) => send('DELETE', `/players/${playerId}/stand-in`),
+		soulmatesCards: async (): Promise<Blob> =>
+			(await request('GET', '/soulmates/cards.pdf', token)).blob(),
 		addMission: (mission: MissionInput) => send('POST', '/missions', mission),
 		/** `seen` is the mission as it was when the edit began; the server refuses if it changed. */
 		updateMission: (id: number, mission: MissionInput, seen: MissionInput) =>

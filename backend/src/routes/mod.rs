@@ -4,6 +4,7 @@ pub mod game;
 pub mod games;
 pub mod missions;
 pub mod players;
+pub mod soulmates;
 
 use std::{path::Path, time::Duration};
 
@@ -23,6 +24,7 @@ use tower_http::{
 use crate::{
     AppState,
     error::{ApiError, ApiResult},
+    visibility::soulmates_drawn,
 };
 
 /// Plenty for the largest request, a list of 200 names.
@@ -79,11 +81,22 @@ fn api() -> Router<AppState> {
             "/players/{id}",
             patch(players::update).delete(players::delete),
         )
+        .route("/players/{id}/soulmates", patch(soulmates::update_player))
+        .route(
+            "/players/{id}/stand-in",
+            post(soulmates::stand_in).delete(soulmates::stop_standing_in),
+        )
         .route("/missions", post(missions::create))
         .route(
             "/missions/{id}",
             patch(missions::update).delete(missions::delete),
         )
+        .route("/codewords", post(soulmates::add_codeword))
+        .route("/codewords/{id}", delete(soulmates::delete_codeword))
+        .route("/soulmates/draw", post(soulmates::draw))
+        .route("/soulmates/undo", post(soulmates::undo))
+        .route("/soulmates/replace", post(soulmates::replace))
+        .route("/soulmates/cards.pdf", get(soulmates::cards_pdf))
         .route("/admin/session", post(admin::log_in).delete(admin::log_out))
         .route("/admin/games", get(admin::list))
         .route("/admin/games/{key}", get(admin::view).delete(admin::delete))
@@ -100,7 +113,7 @@ fn api() -> Router<AppState> {
         ))
 }
 
-/// Players and missions are locked once the cards have been drawn.
+/// Missions are locked once the game has started.
 async fn require_status(
     db: &mut SqliteConnection,
     game_id: i64,
@@ -120,6 +133,19 @@ async fn require_status(
 
 async fn require_setup(db: &mut SqliteConnection, game_id: i64) -> ApiResult<()> {
     require_status(db, game_id, "setup", "already_started").await
+}
+
+async fn require_soulmates_undrawn(db: &mut SqliteConnection, game_id: i64) -> ApiResult<()> {
+    if soulmates_drawn(db, game_id).await? {
+        return Err(ApiError::conflict("soulmates_drawn"));
+    }
+    Ok(())
+}
+
+/// Players are part of both draws, so either one locks them.
+async fn require_players_unlocked(db: &mut SqliteConnection, game_id: i64) -> ApiResult<()> {
+    require_setup(db, game_id).await?;
+    require_soulmates_undrawn(db, game_id).await
 }
 
 async fn require_started(db: &mut SqliteConnection, game_id: i64) -> ApiResult<()> {
