@@ -37,7 +37,10 @@
 			if (loaded.name !== board?.name) {
 				rememberLink({ kind: 'dashboard', token, game: loaded.name });
 			}
-			// Keeps the old object when nothing changed, or the replay would start over.
+			// Keeps the old objects when nothing changed, or the replay would start over.
+			if (board && JSON.stringify(loaded.recap) === JSON.stringify(board.recap)) {
+				loaded.recap = board.recap;
+			}
 			if (JSON.stringify(loaded) !== JSON.stringify(board)) board = loaded;
 			loadedAt = new Date();
 			failure = null;
@@ -99,7 +102,14 @@
 <main>
 	{#if board}
 		<header>
-			<p><a href="/">{nl.brand}</a></p>
+			<p>
+				<a href="/">{nl.brand}</a>
+				{#if board.soulmatesEnded}
+					<a class="soulmates" href="/dashboard/{page.params.token}/soulmates">
+						{nl.soulmatesBoard.link}
+					</a>
+				{/if}
+			</p>
 			<h1>{board.name}</h1>
 		</header>
 		{#if board.recap}
@@ -183,6 +193,10 @@
 	}
 
 	header p {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		gap: 0 1.5em;
 		color: #f08a91;
 		font: 1.1em/1.3 var(--display);
 	}
@@ -196,7 +210,8 @@
 		text-decoration: none;
 	}
 
-	header a:hover {
+	header a:hover,
+	header .soulmates {
 		text-decoration: underline;
 		text-underline-offset: 4px;
 	}

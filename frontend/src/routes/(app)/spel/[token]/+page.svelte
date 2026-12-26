@@ -10,6 +10,8 @@
 	import SoulmatesDrawn from '#lib/components/SoulmatesDrawn.svelte';
 	import SoulmatesSetup from '#lib/components/SoulmatesSetup.svelte';
 	import StartTab from '#lib/components/StartTab.svelte';
+	import { unsaved } from '#lib/form-drafts.svelte.ts';
+	import { cleanDrafts } from '#lib/form-drafts.ts';
 	import { nl } from '#lib/nl.ts';
 	import { rememberLink } from '#lib/recent.ts';
 	import type { Game } from '#lib/types.ts';
@@ -53,6 +55,8 @@
 				rememberLink({ kind: 'spel', token, game: loaded.name, player: loaded.me });
 			}
 			game = loaded;
+			const scoring = game.soulmates?.status === 'drawn' ? game.soulmates.scoring : null;
+			unsaved.drafts = cleanDrafts(unsaved.drafts, scoring);
 			failure = null;
 		} catch (error) {
 			if (current !== latest) return;

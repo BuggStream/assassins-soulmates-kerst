@@ -59,6 +59,64 @@ export interface SoulmatesDrawn {
 	alone: { id: number; name: string; otherCode: string | null }[];
 	/** Helpers who play as somebody's soulmate. */
 	standIns: { playerId: number; name: string; code: string; helper: string; helperCode: string }[];
+	/** `null` as long as Soulmates is still being played. */
+	scoring: SoulmatesScoring | null;
+}
+
+/** Somebody who takes part. Given by their card: a helper can stand in more than once. */
+export interface Participant {
+	code: string;
+	name: string;
+}
+
+/** Why a team has points. `guessed` occurs once for every time one of them was guessed. */
+export interface ScorePart {
+	kind: 'start' | 'soulmate' | 'codewords' | 'pairs' | 'guessed';
+	points: number;
+}
+
+/** Teams with the same score share a place. A team is a pair that found each other, or one person. */
+export interface ScorePlace {
+	rank: number;
+	score: number;
+	/** The parts add up to the score, and are in the order in which to show them. */
+	teams: { names: string[]; parts: ScorePart[] }[];
+}
+
+/** After the end of Soulmates: who found each other, the answer forms, and the scores. */
+export interface SoulmatesScoring {
+	stage: 'matching' | 'guessing' | 'revealing';
+	/** Everybody who takes part, by codeword. Just one if their soulmate isn't there. */
+	pairs: { word: string; found: boolean; people: Participant[] }[];
+	/** One for every team. `guessed` holds the codes of who they have right, or `null` if unchecked. */
+	forms: { people: Participant[]; guessed: string[] | null }[];
+	/** Only while revealing. Holds all places, best first, also those still secret. */
+	reveal: { revealed: number; steps: number; places: ScorePlace[] } | null;
+}
+
+/** Who guessed whom. People are given by their place in the circle. */
+export interface Guesses {
+	/** Soulmates stand next to each other. Names can occur twice. */
+	circle: string[];
+	pairs: { people: number[]; found: boolean }[];
+	/** One for every team. */
+	forms: { people: number[]; guessed: number[] }[];
+}
+
+/** What the big screen shows of Soulmates: only what a helper has revealed. */
+export interface SoulmatesBoard {
+	name: string;
+	stage: 'playing' | SoulmatesScoring['stage'];
+	/** How many teams there are, and how many steps the reveal has. 0 before the reveal. */
+	teams: number;
+	steps: number;
+	revealed: number;
+	/** Those revealed, best first. */
+	places: ScorePlace[];
+	/** The names of each team in the finale, only in the step before their scores. */
+	finalists: string[][];
+	/** Only in the very last step. */
+	guesses: Guesses | null;
 }
 
 interface GameBase {
@@ -118,6 +176,8 @@ export interface Dashboard {
 	winners: string[];
 	/** Only for a finished game. */
 	recap: Recap | null;
+	/** From then on, the screen with the scores of Soulmates has something to show. */
+	soulmatesEnded: boolean;
 }
 
 /** One row in the admin panel. */

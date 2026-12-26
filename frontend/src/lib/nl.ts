@@ -225,9 +225,117 @@ export const nl = {
 		sparesTitle: (n: number) => `Reserveparen (${n})`,
 		sparesDrawnHint: 'Deze kaarten zitten ook in de pdf. Deel ze niet uit bij de start.',
 
+		endTitle: 'Is Soulmates afgelopen?',
+		endHint:
+			'Haal eerst alle antwoordformulieren op. Daarna geef je hier aan wie elkaar hebben gevonden en wat er goed is geraden, en laat je de scores stap voor stap zien op een groot scherm.',
+		endSubmit: 'Soulmates beëindigen',
+		endConfirm:
+			'Soulmates beëindigen? Daarna kun je niemand meer op afwezig zetten, geen reservekaarten meer geven en niet meer invallen.',
+
 		undoTitle: 'Loting van Soulmates ongedaan maken',
 		undoWarning:
 			'Alle codes en paren vervallen, en al geprinte kaarten van Soulmates zijn niet meer geldig. De codewoorden blijven staan. Aan Assassins verandert niets.'
+	},
+
+	scoring: {
+		step: (n: number) => `Stap ${n} van 3`,
+		resume: 'Toch verder spelen',
+		resumeConfirm:
+			'Verder spelen? Alles wat jullie na het einde hebben aangevinkt en ingevuld, vervalt.',
+
+		foundTitle: 'Wie hebben elkaar gevonden?',
+		foundHint:
+			'Vink de paren aan die elkaar hebben gevonden. Zij leveren samen één formulier in en hun scores worden opgeteld. Alle anderen hebben een eigen formulier.',
+		foundLabel: (names: string[]) => `${list(names)} hebben elkaar gevonden`,
+		found: 'Gevonden',
+		aloneTitle: 'Spelen alleen, want hun soulmate is er niet',
+		foundClears: (names: string[]) =>
+			`De ingevulde formulieren van ${list(names)} vervallen dan. Doorgaan?`,
+		toForms: 'Verder naar de formulieren',
+
+		formsTitle: 'Wat is er goed geraden?',
+		formsHint:
+			'Open elk formulier en vink iedereen aan bij wie het juiste codewoord staat. Is er niets goed, of is er geen formulier ingeleverd? Sla het dan leeg op.',
+		formsProgress: (checked: number, total: number) => `${checked} van ${total} nagekeken`,
+		checked: 'nagekeken',
+		unchecked: 'nog nakijken',
+		unsaved: 'nog niet opgeslagen',
+		formSummary: (words: number, pairs: number) =>
+			`${count(words, 'codewoord', 'codewoorden')} goed, ${count(pairs, 'compleet paar', 'complete paren')}`,
+		formEmpty: 'Niets goed',
+		wholePair: 'compleet paar',
+		backToFound: 'Terug naar de paren',
+		toReveal: 'Verder naar de uitslag',
+		notAllChecked: 'Kijk eerst alle formulieren na.',
+		saveFirst: 'Sla eerst alle wijzigingen op.',
+
+		revealTitle: 'Laat de uitslag zien',
+		revealHint:
+			'Open het scherm met de uitslag op een tv of laptop. Daar verschijnt alleen wat jij hier laat zien, van de laatste tot de eerste plaats. Een gelijke score verschijnt tegelijk.',
+		openScreen: 'Uitslag openen',
+		copyScreen: 'Link van uitslag kopiëren',
+		progress: (revealed: number, steps: number) => `${revealed} van ${steps} stappen getoond`,
+		next: 'Volgende',
+		previous: 'Vorige',
+		nextPlace: (rank: number, teams: number) =>
+			teams > 1 ? `Hierna: plaats ${rank}, gedeeld door ${teams}` : `Hierna: plaats ${rank}`,
+		nextFinalists: 'Hierna: wie er in de finale staan, nog zonder score',
+		nextWinner: 'Hierna: de scores van de finale en de winnaar',
+		nextGuesses: 'Hierna: wie raadde wiens codewoord?',
+		allShown: 'Alles is getoond. Het scherm blijft laten zien wie wie heeft geraden.',
+		spoilerTitle: 'Alle scores bekijken (verklapt de uitslag)',
+		backToForms: 'Terug naar de formulieren',
+		backToFormsConfirm:
+			'Terug naar de formulieren? De uitslag verdwijnt dan van het grote scherm, en begint daarna opnieuw.'
+	},
+
+	soulmatesBoard: {
+		title: 'Uitslag van Soulmates',
+		/** On the scoreboard of Assassins. */
+		link: 'Uitslag van Soulmates',
+		back: 'Naar het scorebord',
+		playing: 'Soulmates is nog bezig. Heb jij je soulmate al gevonden?',
+		checking: 'De formulieren worden nagekeken. Nog even geduld…',
+		ready: 'De scores zijn bekend. Wie kent wie het best?',
+		teams: (n: number) => count(n, 'team', 'teams'),
+		ranking: 'Stand',
+		toCome: (n: number) => `Nog ${count(n, 'team', 'teams')} geheim`,
+		place: (rank: number) => `Plaats ${rank}`,
+		shared: (rank: number) => `Gedeelde plaats ${rank}`,
+		finale: 'De finale',
+		finalistsHint: 'Wie van hen wint Soulmates?',
+		secret: 'Score nog geheim',
+		points: (n: number) => `${n} ${Math.abs(n) === 1 ? 'punt' : 'punten'}`,
+		parts: {
+			start: 'Start',
+			soulmate: 'Soulmate gevonden',
+			codewords: 'Codewoorden geraden',
+			pairs: 'Complete paren',
+			guessed: 'Zelf geraden'
+		},
+		wins: (teams: string[][]) =>
+			`${list(teams.flat())} ${teams.flat().length === 1 ? 'wint' : 'winnen'}!`,
+		manyWin: (teams: number) => `${teams} teams winnen samen!`
+	},
+
+	guesses: {
+		title: 'Wie raadde wie?',
+		intro: 'Elke pijl wijst naar iemand van wie het codewoord is geraden.',
+		none: 'Niemand heeft een codewoord geraden.',
+		foundLine: 'Soulmates die elkaar vonden',
+		missedLine: 'Soulmates die elkaar niet vonden',
+		guessed: (team: string[], people: string[]) =>
+			`${list(team)} ${team.length === 1 ? 'raadde' : 'raadden'}: ${list(people)}`,
+		guessedNobody: (team: string[]) =>
+			`${list(team)} ${team.length === 1 ? 'raadde' : 'raadden'} niemand`,
+		guessedBy: (teams: string[][]) => `Geraden door: ${teams.map(list).join('; ')}`,
+		guessedByNobody: 'Door niemand geraden',
+		show: (name: string) => `Laat zien wie ${name} raadde`,
+		overview: 'Alle pijlen',
+		pause: 'Pauzeren',
+		resume: 'Verder afspelen',
+		back: 'Vorige',
+		next: 'Volgende'
 	},
 
 	play: {
@@ -472,6 +580,13 @@ export const nl = {
 		soulmates_drawn:
 			'De soulmates zijn al geloot. Maak eerst die loting ongedaan om dit aan te passen.',
 		soulmates_not_drawn: 'De soulmates zijn nog niet geloot.',
+		soulmates_ended:
+			'Soulmates is al beëindigd. Kies eerst "Toch verder spelen" om dit aan te passen.',
+		soulmates_other_stage:
+			'Iemand anders is al een stap verder of terug gegaan. Bekijk het scherm opnieuw.',
+		soulmates_nobody: 'Er doet niemand mee met Soulmates.',
+		forms_missing: 'Nog niet alle formulieren zijn nagekeken.',
+		own_codeword: 'Het eigen codewoord telt niet mee op een formulier.',
 		soulmates_not_ready: 'De soulmates kunnen nog niet worden geloot. Bekijk wat er nog ontbreekt.',
 		not_alone: 'Deze speler heeft al een soulmate, of is afwezig.',
 		nobody_to_pair: 'Er zijn geen twee spelers zonder soulmate.',
