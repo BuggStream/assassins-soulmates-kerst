@@ -2013,7 +2013,11 @@ async fn moderators_who_play_soulmates_learn_nothing_about_it() {
                     )
                     .await,
                 game.app
-                    .put("/soulmates/forms/S-AAAA", token, json!({ "guessed": [] }))
+                    .put(
+                        "/soulmates/forms",
+                        token,
+                        json!({ "people": ["S-AAAA"], "guessed": [] }),
+                    )
                     .await,
                 game.app
                     .put(
@@ -2557,8 +2561,23 @@ impl Soulmates {
         for name in guessed {
             codes.push(self.code_of(name).await);
         }
-        let path = format!("/soulmates/forms/{}", self.code_of(name).await);
-        self.put(&path, json!({ "guessed": codes })).await
+        let people = self.team_of(name).await;
+        self.save_form(&people, &codes).await
+    }
+
+    async fn save_form(&self, people: &[String], guessed: &[String]) -> Reply {
+        let body = json!({ "people": people, "guessed": guessed });
+        self.put("/soulmates/forms", body).await
+    }
+
+    /// The cards of everybody who shares a form with this player.
+    async fn team_of(&self, name: &str) -> Vec<String> {
+        let view = self.view().await;
+        let forms = view["scoring"]["forms"].as_array().unwrap();
+        let mut teams = forms.iter().map(|form| form["people"].as_array().unwrap());
+        let team = teams.find(|team| team.iter().any(|person| person["name"] == name));
+        let codes = team.unwrap().iter().map(|person| person["code"].as_str());
+        codes.map(|code| code.unwrap().to_owned()).collect()
     }
 
     async fn reveal(&self, revealed: usize) -> Reply {
@@ -2780,10 +2799,9 @@ async fn every_stage_of_the_scores_allows_only_its_own_changes() {
     let refused = |reply: Reply| reply.fails(StatusCode::CONFLICT, "soulmates_other_stage");
     let code = soulmates.codes_of(a).await.pop().unwrap();
     let found = json!({ "code": code, "found": true });
-    let form = format!("/soulmates/forms/{code}");
 
     refused(soulmates.put("/soulmates/found", found.clone()).await);
-    refused(soulmates.put(&form, json!({ "guessed": [] })).await);
+    refused(soulmates.save_form(std::slice::from_ref(&code), &[]).await);
     refused(soulmates.reveal(1).await);
     refused(soulmates.stage("guessing").await);
     soulmates.stage("matching").await.ok();
@@ -2816,16 +2834,15 @@ async fn every_stage_of_the_scores_allows_only_its_own_changes() {
     own(soulmates.form(b, &[&pairs[1][1]]).await);
     own(soulmates.form(b, &[b]).await);
     let spare = soulmates.view().await["spares"][0]["codes"][0].clone();
-    for (path, guessed) in [
-        (form.as_str(), json!([spare])),
-        (form.as_str(), json!(["S-????"])),
-        ("/soulmates/forms/S-0000", json!([])),
-    ] {
+    let team = soulmates.team_of(a).await;
+    for unknown in [spare.as_str().unwrap(), "S-????"] {
         soulmates
-            .put(path, json!({ "guessed": guessed }))
+            .save_form(&team, &[unknown.to_owned()])
             .await
             .fails(StatusCode::NOT_FOUND, "not_found");
     }
+    refused(soulmates.save_form(&["S-0000".to_owned()], &[]).await);
+    refused(soulmates.save_form(&[], &[]).await);
     assert!(soulmates.forms().await.iter().all(|(_, checked)| !checked));
 
     // A form can be corrected, and replaces the one before.
@@ -2894,6 +2911,40 @@ async fn an_outdated_screen_does_not_take_back_what_another_helper_did() {
         (&board["stage"], &board["revealed"]),
         (&json!("revealing"), &json!(3))
     );
+}
+
+#[tokio::test]
+async fn an_outdated_form_is_not_saved_for_another_team() {
+    let soulmates = Soulmates::new(0).await;
+    soulmates.post("/soulmates/draw").await.ok();
+    let pairs = soulmates.pairs().await;
+    let [a, a2] = &pairs[0];
+    let refused = |reply: Reply| reply.fails(StatusCode::CONFLICT, "soulmates_other_stage");
+    soulmates.stage("matching").await.ok();
+    soulmates.stage("guessing").await.ok();
+    let alone = [soulmates.team_of(a).await, soulmates.team_of(a2).await];
+
+    // Another helper corrects that they found each other.
+    soulmates.stage("matching").await.ok();
+    soulmates.found(a, true).await.ok();
+    soulmates.stage("guessing").await.ok();
+    let together = soulmates.team_of(a).await;
+    assert_eq!(together.len(), 2);
+    for outdated in &alone {
+        refused(soulmates.save_form(outdated, &[]).await);
+    }
+    assert_eq!(soulmates.game.app.count("soulmate_forms").await, 0);
+    soulmates.save_form(&together, &[]).await.ok();
+
+    // And the other way around.
+    soulmates.stage("matching").await.ok();
+    soulmates.found(a, false).await.ok();
+    soulmates.stage("guessing").await.ok();
+    refused(soulmates.save_form(&together, &[]).await);
+    assert_eq!(soulmates.game.app.count("soulmate_forms").await, 0);
+    for team in &alone {
+        soulmates.save_form(team, &[]).await.ok();
+    }
 }
 
 #[tokio::test]

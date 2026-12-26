@@ -531,16 +531,17 @@ pub async fn set_found(
 
 #[derive(Deserialize)]
 pub struct Form {
+    /// The cards of the whole team, as the helper saw it. On an outdated screen,
+    /// somebody can still be alone who now shares a form, or the other way around.
+    people: HashSet<String>,
     /// The cards of everybody whose codeword is right.
     guessed: HashSet<String>,
 }
 
-/// Saves what a form got right, which also marks it as checked. The code is the
-/// card of anybody in the team.
+/// Saves what a form got right, which also marks it as checked.
 pub async fn save_form(
     State(state): State<AppState>,
     viewer: Viewer,
-    Path(code): Path<String>,
     Json(body): Json<Form>,
 ) -> ApiResult<StatusCode> {
     viewer.require_helper()?;
@@ -550,8 +551,11 @@ pub async fn save_form(
     let team = scoring
         .teams
         .iter()
-        .find(|team| team.people.iter().any(|person| person.code == code))
-        .ok_or(ApiError::NOT_FOUND)?;
+        .find(|team| {
+            team.people.len() == body.people.len()
+                && team.people.iter().all(|p| body.people.contains(&p.code))
+        })
+        .ok_or(ApiError::conflict("soulmates_other_stage"))?;
     let mut guessed = vec![];
     for code in &body.guessed {
         let (pair, person) = scoring

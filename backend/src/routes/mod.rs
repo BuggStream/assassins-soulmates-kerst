@@ -100,7 +100,7 @@ fn api() -> Router<AppState> {
         .route("/soulmates/cards.pdf", get(soulmates::cards_pdf))
         .route("/soulmates/stage", put(soulmates::set_stage))
         .route("/soulmates/found", put(soulmates::set_found))
-        .route("/soulmates/forms/{code}", put(soulmates::save_form))
+        .route("/soulmates/forms", put(soulmates::save_form))
         .route("/soulmates/reveal", put(soulmates::reveal))
         .route("/admin/session", post(admin::log_in).delete(admin::log_out))
         .route("/admin/games", get(admin::list))

@@ -124,9 +124,12 @@ export function gameApi(token: string) {
 			send('PUT', '/soulmates/stage', { from, stage }),
 		/** `code` is the card of one of the two. A change discards their forms. */
 		setFound: (code: string, found: boolean) => send('PUT', '/soulmates/found', { code, found }),
-		/** `code` is the card of somebody in the team, and `guessed` holds everybody they have right. */
-		saveForm: (code: string, guessed: string[]) =>
-			send('PUT', `/soulmates/forms/${encodeURIComponent(code)}`, { guessed }),
+		/**
+		 * `people` holds the cards of the whole team, and `guessed` those of everybody they have
+		 * right. The server refuses if the team is another one by now.
+		 */
+		saveForm: (people: string[], guessed: string[]) =>
+			send('PUT', '/soulmates/forms', { people, guessed }),
 		/** Shows this many steps on the big screen, unless it no longer shows `from` steps. */
 		setRevealed: (from: number, revealed: number) =>
 			send('PUT', '/soulmates/reveal', { from, revealed }, REVEAL_TIMEOUT_MS),

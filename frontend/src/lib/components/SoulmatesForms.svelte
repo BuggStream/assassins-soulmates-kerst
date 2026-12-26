@@ -53,7 +53,8 @@
 		event.preventDefault();
 		const details = (event.currentTarget as HTMLElement).closest('details');
 		const codes = $state.snapshot(ticked(form));
-		if (!(await run(() => api.saveForm(form.people[0].code, codes)))) return;
+		const people = form.people.map((person) => person.code);
+		if (!(await run(() => api.saveForm(people, codes)))) return;
 		if (!details) return;
 		details.open = false;
 		details.querySelector('summary')?.focus();
