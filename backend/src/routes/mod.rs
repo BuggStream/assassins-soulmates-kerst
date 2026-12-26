@@ -12,7 +12,7 @@ use axum::{
     Router,
     extract::DefaultBodyLimit,
     http::{HeaderName, HeaderValue, StatusCode, header},
-    routing::{delete, get, patch, post},
+    routing::{delete, get, patch, post, put},
 };
 use sqlx::SqliteConnection;
 use tower_http::{
@@ -75,6 +75,7 @@ fn api() -> Router<AppState> {
             delete(eliminations::delete),
         )
         .route("/dashboard", get(game::dashboard))
+        .route("/dashboard/soulmates", get(soulmates::board))
         .route("/players", post(players::create))
         .route("/players/import", post(players::import))
         .route(
@@ -97,6 +98,10 @@ fn api() -> Router<AppState> {
         .route("/soulmates/undo", post(soulmates::undo))
         .route("/soulmates/replace", post(soulmates::replace))
         .route("/soulmates/cards.pdf", get(soulmates::cards_pdf))
+        .route("/soulmates/stage", put(soulmates::set_stage))
+        .route("/soulmates/found", put(soulmates::set_found))
+        .route("/soulmates/forms", put(soulmates::save_form))
+        .route("/soulmates/reveal", put(soulmates::reveal))
         .route("/admin/session", post(admin::log_in).delete(admin::log_out))
         .route("/admin/games", get(admin::list))
         .route("/admin/games/{key}", get(admin::view).delete(admin::delete))
