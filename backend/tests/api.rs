@@ -92,6 +92,10 @@ impl TestApp {
         self.call(Method::PATCH, path, token, body).await
     }
 
+    async fn put(&self, path: &str, token: &str, body: Value) -> Reply {
+        self.call(Method::PUT, path, token, body).await
+    }
+
     async fn delete(&self, path: &str, token: &str) -> Reply {
         self.call(Method::DELETE, path, token, Value::Null).await
     }
@@ -930,7 +934,8 @@ async fn the_dashboard_shows_names_and_kills_and_nothing_else() {
         json!({
             "name": "Kerst 2026", "started": false,
             "living": ["Anna", "anton", "Bram", "Cees", "Daan"],
-            "out": [], "leaderboard": [], "winners": [], "recap": null
+            "out": [], "leaderboard": [], "winners": [], "recap": null,
+            "soulmatesEnded": false
         })
     );
     let anton = format!("/players/{}", game.id("anton").await);
@@ -986,6 +991,7 @@ async fn the_dashboard_shows_names_and_kills_and_nothing_else() {
                     { "victim": 2, "killer": 0 },
                 ],
             },
+            "soulmatesEnded": false,
         })
     );
 
@@ -1992,6 +1998,30 @@ async fn moderators_who_play_soulmates_learn_nothing_about_it() {
                 game.app
                     .patch(&cees, token, json!({ "absent": true }))
                     .await,
+                game.app
+                    .put(
+                        "/soulmates/stage",
+                        token,
+                        json!({ "from": "playing", "stage": "matching" }),
+                    )
+                    .await,
+                game.app
+                    .put(
+                        "/soulmates/found",
+                        token,
+                        json!({ "code": "S-AAAA", "found": true }),
+                    )
+                    .await,
+                game.app
+                    .put("/soulmates/forms/S-AAAA", token, json!({ "guessed": [] }))
+                    .await,
+                game.app
+                    .put(
+                        "/soulmates/reveal",
+                        token,
+                        json!({ "from": 0, "revealed": 1 }),
+                    )
+                    .await,
             ] {
                 reply.fails(StatusCode::FORBIDDEN, "helpers_only");
             }
@@ -1999,6 +2029,9 @@ async fn moderators_who_play_soulmates_learn_nothing_about_it() {
     };
     check(false).await;
     soulmates.post("/soulmates/draw").await.ok();
+    check(true).await;
+    // Neither do they after the end.
+    soulmates.stage("matching").await.ok();
     check(true).await;
     // The scoreboard is for everybody.
     let token = game.dashboard_token().await;
@@ -2493,4 +2526,467 @@ async fn a_helper_shares_a_spare_pair_with_a_late_arrival() {
         .stand_in("Cees")
         .await
         .fails(StatusCode::CONFLICT, "no_spare_pair_left");
+}
+
+impl Soulmates {
+    async fn put(&self, path: &str, body: Value) -> Reply {
+        self.game.app.put(path, &self.game.bram, body).await
+    }
+
+    /// Goes to another stage, on a screen that is up to date.
+    async fn stage(&self, stage: &str) -> Reply {
+        let from = self.board().await.json()["stage"].clone();
+        self.stage_from(from.as_str().unwrap(), stage).await
+    }
+
+    async fn stage_from(&self, from: &str, stage: &str) -> Reply {
+        self.put("/soulmates/stage", json!({ "from": from, "stage": stage }))
+            .await
+    }
+
+    /// Marks whether the pair of this player found each other.
+    async fn found(&self, name: &str, found: bool) -> Reply {
+        let code = self.code_of(name).await;
+        self.put("/soulmates/found", json!({ "code": code, "found": found }))
+            .await
+    }
+
+    /// Saves the form of this player, and of their soulmate if they found them.
+    async fn form(&self, name: &str, guessed: &[&str]) -> Reply {
+        let mut codes = vec![];
+        for name in guessed {
+            codes.push(self.code_of(name).await);
+        }
+        let path = format!("/soulmates/forms/{}", self.code_of(name).await);
+        self.put(&path, json!({ "guessed": codes })).await
+    }
+
+    async fn reveal(&self, revealed: usize) -> Reply {
+        let from = self.board().await.json()["revealed"].as_u64().unwrap();
+        self.reveal_from(from as usize, revealed).await
+    }
+
+    async fn reveal_from(&self, from: usize, revealed: usize) -> Reply {
+        let body = json!({ "from": from, "revealed": revealed });
+        self.put("/soulmates/reveal", body).await
+    }
+
+    /// The card with which somebody takes part, also a helper who stands in.
+    async fn code_of(&self, name: &str) -> String {
+        let view = self.view().await;
+        let pairs = view["scoring"]["pairs"].as_array().unwrap();
+        let mut people = pairs.iter().flat_map(|p| p["people"].as_array().unwrap());
+        let person = people.find(|person| person["name"] == name);
+        person.unwrap()["code"].as_str().unwrap().to_owned()
+    }
+
+    /// What everybody can see.
+    async fn board(&self) -> Reply {
+        let token = self.game.dashboard_token().await;
+        self.game.app.get("/dashboard/soulmates", &token).await.ok()
+    }
+
+    /// The names in every team, and whether their form was checked.
+    async fn forms(&self) -> Vec<(Vec<String>, bool)> {
+        let view = self.view().await;
+        let forms = view["scoring"]["forms"].as_array().unwrap();
+        forms
+            .iter()
+            .map(|form| {
+                let names = names(&form["people"]).into_iter().map(Into::into).collect();
+                (names, !form["guessed"].is_null())
+            })
+            .collect()
+    }
+}
+
+/// The ranks on the big screen, with the names and the score of every team.
+fn board_places(board: &Value) -> Vec<(u64, i64, Vec<String>)> {
+    let places = board["places"].as_array().unwrap();
+    places
+        .iter()
+        .flat_map(|place| {
+            place["teams"].as_array().unwrap().iter().map(|team| {
+                (
+                    place["rank"].as_u64().unwrap(),
+                    place["score"].as_i64().unwrap(),
+                    serde_json::from_value(team["names"].clone()).unwrap(),
+                )
+            })
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn the_scores_are_revealed_from_last_to_first() {
+    let soulmates = Soulmates::new(1).await;
+    soulmates
+        .stage("matching")
+        .await
+        .fails(StatusCode::CONFLICT, "soulmates_not_drawn");
+    soulmates.post("/soulmates/draw").await.ok();
+    assert_eq!(soulmates.view().await["scoring"], Value::Null);
+    let pairs = soulmates.pairs().await;
+    let [[a, a2], [b, b2], [c, c2]] = [&pairs[0], &pairs[1], &pairs[2]];
+    let playing = soulmates.board().await.json();
+    assert_eq!(
+        playing,
+        json!({
+            "name": "Kerst 2026", "stage": "playing", "teams": 0, "steps": 0,
+            "revealed": 0, "places": [], "finalists": [], "guesses": null
+        })
+    );
+    assert_eq!(
+        soulmates.game.dashboard().await["soulmatesEnded"],
+        json!(false)
+    );
+
+    // The first pair found each other. The others hand in a form each.
+    soulmates.stage("matching").await.ok();
+    assert_eq!(
+        soulmates.game.dashboard().await["soulmatesEnded"],
+        json!(true)
+    );
+    assert_eq!(soulmates.forms().await.len(), 6);
+    soulmates.found(a2, true).await.ok();
+    soulmates.stage("guessing").await.ok();
+    let mut team = vec![a.clone(), a2.clone()];
+    team.sort();
+    assert!(soulmates.forms().await.contains(&(team.clone(), false)));
+    assert_eq!(soulmates.forms().await.len(), 5);
+
+    // 30, three codewords and a pair, and guessed twice: 31. Either of the two
+    // can be used to find their form.
+    soulmates.form(a2, &[b, b2, c]).await.ok();
+    // 10, and two for a codeword that is right on another form.
+    soulmates.form(b, &[a]).await.ok();
+    soulmates.form(b2, &[a, c]).await.ok();
+    soulmates.form(c, &[]).await.ok();
+    soulmates
+        .stage("revealing")
+        .await
+        .fails(StatusCode::CONFLICT, "forms_missing");
+    soulmates.form(c2, &[b, b]).await.ok();
+    let scores = [
+        (&team, 31),             // 30 + 3 + 2 - 2 * 2
+        (&vec![b.clone()], 7),   // 10 + 1 - 2 * 2
+        (&vec![b2.clone()], 10), // 10 + 2 - 2
+        (&vec![c.clone()], 6),   // 10 - 2 * 2
+        (&vec![c2.clone()], 11), // 10 + 1
+    ];
+    let ranked = [(1, 0), (2, 4), (3, 2), (4, 1), (5, 3)]
+        .map(|(rank, index)| (rank, scores[index].1, scores[index].0.clone()));
+
+    soulmates.stage("revealing").await.ok();
+    let reveal = soulmates.view().await["scoring"]["reveal"].clone();
+    assert_eq!(board_places(&reveal), ranked);
+    let steps = 6;
+    assert_eq!(reveal["steps"], steps);
+    let everybody = ["Anna", "Cees", "Daan", "Eva", "Fien", "Gijs"];
+    for revealed in 0..=steps {
+        soulmates.reveal(revealed).await.ok();
+        let reply = soulmates.board().await;
+        let board = reply.json();
+        assert_eq!(board["revealed"], revealed);
+        assert_eq!(board["steps"], steps);
+        assert_eq!(board["teams"], 5);
+        assert!(!reply.text().contains("GEHEIMWOORD") && !reply.text().contains("S-"));
+
+        let shown = match revealed {
+            0..=3 => &ranked[5 - revealed..],
+            4 => &ranked[2..],
+            _ => &ranked[..],
+        };
+        assert_eq!(board_places(&board), shown);
+        let finalists = &board["finalists"];
+        let mut visible: Vec<&String> = shown.iter().flat_map(|(_, _, names)| names).collect();
+        if revealed == 4 {
+            // Sorted by name, which says nothing about who won.
+            let mut expected = vec![team.clone(), vec![c2.clone()]];
+            expected.sort();
+            assert_eq!(*finalists, json!(expected));
+            visible.extend([a, a2, c2]);
+        } else {
+            assert_eq!(*finalists, json!([]));
+        }
+        assert_eq!(board["guesses"].is_null(), revealed < steps);
+        for name in everybody {
+            assert_eq!(
+                reply.text().contains(&format!("\"{name}\"")),
+                visible.iter().any(|visible| *visible == name),
+                "{name} after {revealed} steps"
+            );
+        }
+    }
+
+    let board = soulmates.board().await.json();
+    let first = &board["places"][0]["teams"][0]["parts"];
+    let part = |kind: &str, points: i64| json!({ "kind": kind, "points": points });
+    assert_eq!(
+        *first,
+        json!([
+            part("start", 20),
+            part("soulmate", 10),
+            part("codewords", 3),
+            part("pairs", 2),
+            part("guessed", -2),
+            part("guessed", -2)
+        ])
+    );
+    // Soulmates stand next to each other in the circle.
+    let guesses = &board["guesses"];
+    let circle: Vec<String> = serde_json::from_value(guesses["circle"].clone()).unwrap();
+    let who = |spots: &Value| -> Vec<&str> {
+        let spots = spots.as_array().unwrap().iter();
+        let mut names: Vec<&str> = spots
+            .map(|spot| circle[spot.as_u64().unwrap() as usize].as_str())
+            .collect();
+        names.sort_unstable();
+        names
+    };
+    assert_eq!(circle.len(), 6);
+    for (index, pair) in guesses["pairs"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(pair["people"], json!([2 * index, 2 * index + 1]));
+        assert_eq!(pair["found"], who(&pair["people"]) == team);
+    }
+    let forms = guesses["forms"].as_array().unwrap();
+    assert_eq!(forms.len(), 5);
+    let form = forms.iter().find(|form| who(&form["people"]) == team);
+    let mut expected = [b, b2, c];
+    expected.sort();
+    assert_eq!(who(&form.unwrap()["guessed"]), expected);
+
+    // There is nothing after the last step, and a step can be taken back.
+    soulmates.reveal(99).await.ok();
+    assert_eq!(soulmates.board().await.json(), board);
+    soulmates.reveal(1).await.ok();
+    assert_eq!(board_places(&soulmates.board().await.json()), ranked[4..]);
+    // Going back to the forms clears the screen, but keeps what was entered.
+    soulmates.stage("guessing").await.ok();
+    let cleared = soulmates.board().await.json();
+    assert_eq!(cleared["places"], json!([]));
+    assert_eq!(cleared["steps"], 0);
+    assert!(soulmates.forms().await.iter().all(|(_, checked)| *checked));
+    soulmates.stage("revealing").await.ok();
+    assert_eq!(soulmates.board().await.json()["revealed"], 0);
+}
+
+#[tokio::test]
+async fn every_stage_of_the_scores_allows_only_its_own_changes() {
+    let soulmates = Soulmates::new(1).await;
+    soulmates.post("/soulmates/draw").await.ok();
+    let pairs = soulmates.pairs().await;
+    let [[a, a2], [b, _]] = [&pairs[0], &pairs[1]];
+    let refused = |reply: Reply| reply.fails(StatusCode::CONFLICT, "soulmates_other_stage");
+    let code = soulmates.codes_of(a).await.pop().unwrap();
+    let found = json!({ "code": code, "found": true });
+    let form = format!("/soulmates/forms/{code}");
+
+    refused(soulmates.put("/soulmates/found", found.clone()).await);
+    refused(soulmates.put(&form, json!({ "guessed": [] })).await);
+    refused(soulmates.reveal(1).await);
+    refused(soulmates.stage("guessing").await);
+    soulmates.stage("matching").await.ok();
+    // Another helper was just as fast.
+    soulmates.stage("matching").await.ok();
+    refused(soulmates.form(a, &[]).await);
+    refused(soulmates.stage("revealing").await);
+    soulmates.found(a, true).await.ok();
+    soulmates.stage("guessing").await.ok();
+    refused(soulmates.found(a, false).await);
+    refused(soulmates.stage("playing").await);
+    refused(soulmates.reveal(1).await);
+
+    // Who takes part is fixed.
+    let b_id = soulmates.game.id(b).await;
+    for reply in [
+        soulmates
+            .change(&soulmates.game.bram, b, json!({ "absent": true }))
+            .await,
+        soulmates.post("/soulmates/replace").await,
+        soulmates.stand_in(b).await,
+        soulmates.stop_standing_in(b).await,
+    ] {
+        reply.fails(StatusCode::CONFLICT, "soulmates_ended");
+    }
+
+    // Their own codeword doesn't count, whether they found each other or not.
+    let own = |reply: Reply| reply.fails(StatusCode::UNPROCESSABLE_ENTITY, "own_codeword");
+    own(soulmates.form(a, &[a2]).await);
+    own(soulmates.form(b, &[&pairs[1][1]]).await);
+    own(soulmates.form(b, &[b]).await);
+    let spare = soulmates.view().await["spares"][0]["codes"][0].clone();
+    for (path, guessed) in [
+        (form.as_str(), json!([spare])),
+        (form.as_str(), json!(["S-????"])),
+        ("/soulmates/forms/S-0000", json!([])),
+    ] {
+        soulmates
+            .put(path, json!({ "guessed": guessed }))
+            .await
+            .fails(StatusCode::NOT_FOUND, "not_found");
+    }
+    assert!(soulmates.forms().await.iter().all(|(_, checked)| !checked));
+
+    // A form can be corrected, and replaces the one before.
+    soulmates.form(a, &[b]).await.ok();
+    soulmates.form(a2, &[]).await.ok();
+    soulmates.form(b, &[a]).await.ok();
+    assert_eq!(soulmates.game.app.count("soulmate_guesses").await, 1);
+    // Only the forms of a pair that changes are discarded.
+    soulmates.stage("matching").await.ok();
+    soulmates.found(a2, true).await.ok();
+    assert_eq!(soulmates.game.app.count("soulmate_forms").await, 2);
+    soulmates.found(a2, false).await.ok();
+    assert_eq!(soulmates.game.app.count("soulmate_forms").await, 1);
+
+    // Going on with the game discards everything.
+    soulmates.stage("playing").await.ok();
+    assert_eq!(soulmates.view().await["scoring"], Value::Null);
+    assert_eq!(soulmates.game.app.count("soulmate_forms").await, 0);
+    soulmates
+        .stop_standing_in(b)
+        .await
+        .fails(StatusCode::NOT_FOUND, "not_found");
+    soulmates.stage("matching").await.ok();
+    soulmates.found(b, true).await.ok();
+    soulmates.stage("guessing").await.ok();
+    soulmates.form(b, &[a]).await.ok();
+
+    // And so does undoing the draw.
+    soulmates.undo("Kerst 2026").await.ok();
+    for table in ["soulmate_cards", "soulmate_forms", "soulmate_guesses"] {
+        assert_eq!(soulmates.game.app.count(table).await, 0, "{table}");
+    }
+    assert_eq!(soulmates.board().await.json()["stage"], "playing");
+    assert_eq!(soulmates.game.id(b).await, b_id);
+    soulmates.post("/soulmates/draw").await.ok();
+    soulmates.stage("matching").await.ok();
+    let view = soulmates.view().await;
+    let pairs = view["scoring"]["pairs"].as_array().unwrap();
+    assert!(pairs.iter().all(|pair| pair["found"] == false));
+}
+
+#[tokio::test]
+async fn an_outdated_screen_does_not_take_back_what_another_helper_did() {
+    let soulmates = Soulmates::new(0).await;
+    soulmates.post("/soulmates/draw").await.ok();
+    let refused = |reply: Reply| reply.fails(StatusCode::CONFLICT, "soulmates_other_stage");
+    soulmates.stage("matching").await.ok();
+    soulmates.stage("guessing").await.ok();
+    // For somebody who still sees the stage before, this would be a step forward.
+    refused(soulmates.stage_from("playing", "matching").await);
+    for (names, _) in soulmates.forms().await {
+        soulmates.form(&names[0], &[]).await.ok();
+    }
+    soulmates.stage("revealing").await.ok();
+    refused(soulmates.stage_from("matching", "guessing").await);
+
+    soulmates.reveal(1).await.ok();
+    soulmates.reveal(3).await.ok();
+    refused(soulmates.reveal_from(1, 2).await);
+    refused(soulmates.reveal_from(1, 0).await);
+    // Another helper did the same.
+    soulmates.reveal_from(2, 3).await.ok();
+    soulmates.stage_from("guessing", "revealing").await.ok();
+    let board = soulmates.board().await.json();
+    assert_eq!(
+        (&board["stage"], &board["revealed"]),
+        (&json!("revealing"), &json!(3))
+    );
+}
+
+#[tokio::test]
+async fn stand_ins_count_in_the_scores_and_absent_players_do_not() {
+    let soulmates = Soulmates::new(0).await;
+    soulmates.post("/soulmates/draw").await.ok();
+    let pairs = soulmates.pairs().await;
+    let [[a, a2], [b, b2], [c, c2]] = [&pairs[0], &pairs[1], &pairs[2]];
+    for name in [a, b, c, c2] {
+        soulmates.absent(name, true).await;
+    }
+    soulmates.stand_in(a2).await.ok();
+    soulmates.stage("matching").await.ok();
+    // Bram plays with a2, b2 is alone, and nobody is left of the third pair.
+    let mut together = vec!["Bram".to_owned(), a2.clone()];
+    together.sort();
+    soulmates
+        .found(b2, true)
+        .await
+        .fails(StatusCode::NOT_FOUND, "not_found");
+    soulmates.found("Bram", true).await.ok();
+    let mut teams = vec![(together, false), (vec![b2.clone()], false)];
+    teams.sort();
+    assert_eq!(soulmates.forms().await, teams);
+    soulmates.stage("guessing").await.ok();
+    soulmates.form(a2, &[b2]).await.ok();
+    soulmates.form(b2, &["Bram"]).await.ok();
+    soulmates.stage("revealing").await.ok();
+    // Only half a pair takes part, so there is no bonus for a whole one.
+    let reveal = soulmates.view().await["scoring"]["reveal"].clone();
+    let scores: Vec<i64> = board_places(&reveal).iter().map(|place| place.1).collect();
+    assert_eq!(scores, [29, 9]);
+
+    // The game can still be deleted, with everything in it.
+    let admin = soulmates.game.app.admin().await;
+    let path = format!("/admin/games/{}", soulmates.game.dashboard_token().await);
+    soulmates.game.app.delete(&path, &admin).await.ok();
+    for table in ["soulmate_cards", "soulmate_forms", "soulmate_guesses"] {
+        assert_eq!(soulmates.game.app.count(table).await, 0, "{table}");
+    }
+}
+
+#[tokio::test]
+async fn soulmates_cannot_end_without_players() {
+    let soulmates = Soulmates::new(0).await;
+    soulmates.post("/soulmates/draw").await.ok();
+    for name in ["Anna", "Cees", "Daan", "Eva", "Fien", "Gijs"] {
+        soulmates.absent(name, true).await;
+    }
+    soulmates
+        .stage("matching")
+        .await
+        .fails(StatusCode::CONFLICT, "soulmates_nobody");
+}
+
+#[tokio::test]
+async fn equal_scores_are_revealed_at_the_same_time() {
+    let soulmates = Soulmates::new(0).await;
+    soulmates.post("/soulmates/draw").await.ok();
+    let [winner, _] = &soulmates.pairs().await[0];
+    soulmates.stage("matching").await.ok();
+    soulmates.found(winner, true).await.ok();
+    soulmates.stage("guessing").await.ok();
+    for (names, _) in soulmates.forms().await {
+        soulmates.form(&names[0], &[]).await.ok();
+    }
+    soulmates.stage("revealing").await.ok();
+    // Four share the second place, so everybody is in the finale.
+    let steps = soulmates.board().await.json()["steps"].clone();
+    assert_eq!(steps, 3);
+    soulmates.reveal(1).await.ok();
+    let board = soulmates.board().await.json();
+    assert_eq!(board["finalists"].as_array().unwrap().len(), 5);
+    assert_eq!(board["places"], json!([]));
+    soulmates.reveal(2).await.ok();
+    let ranks: Vec<u64> = board_places(&soulmates.board().await.json())
+        .iter()
+        .map(|place| place.0)
+        .collect();
+    assert_eq!(ranks, [1, 2, 2, 2, 2]);
+}
+
+/// The dashboard link opens nothing for helpers, and the other way around.
+#[tokio::test]
+async fn the_scores_need_the_link_of_the_dashboard() {
+    let soulmates = Soulmates::new(0).await;
+    let game = &soulmates.game;
+    let dashboard = game.dashboard_token().await;
+    let stage = json!({ "from": "playing", "stage": "matching" });
+    for reply in [
+        game.app.get("/dashboard/soulmates", &game.bram).await,
+        game.app.put("/soulmates/stage", &dashboard, stage).await,
+    ] {
+        reply.fails(StatusCode::UNAUTHORIZED, "invalid_link");
+    }
 }

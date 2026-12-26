@@ -1,5 +1,5 @@
-//! Soulmates: codewords, the draw and its cards. Only for helpers, except that
-//! the organiser decides who they are.
+//! Soulmates: codewords, the draw and its cards, and the scores at the end. Only
+//! for helpers, except that the organiser decides who they are.
 
 use std::collections::HashSet;
 
@@ -19,12 +19,13 @@ use super::{
 };
 use crate::{
     AppState,
-    auth::Viewer,
+    auth::{DashboardGame, Viewer},
     error::{ApiError, ApiResult},
     input,
     pdf::{self, SoulmateCard},
+    scores::{Scoring, Stage, reveal_steps},
     soulmates::{self, HeldCard, Pair},
-    visibility::soulmates_drawn,
+    visibility::{SoulmatesBoard, soulmates_board_view, soulmates_drawn},
 };
 
 /// One for every pair in the largest game, and as many spares.
@@ -63,6 +64,7 @@ pub async fn update_player(
     }
     if let Some(absent) = body.absent {
         viewer.require_helper()?;
+        require_playing(&mut tx, viewer.game_id).await?;
         let updated = sqlx::query(
             "UPDATE players SET soulmates_absent = ?
              WHERE id = ? AND game_id = ? AND NOT helps_soulmates",
@@ -213,7 +215,7 @@ async fn give_card(db: &mut SqliteConnection, player_id: i64, codeword_id: i64) 
     Ok(())
 }
 
-/// Discards all cards. Codewords stay, and so does who is absent.
+/// Discards all cards and scores. Codewords stay, and so does who is absent.
 pub async fn undo(
     State(state): State<AppState>,
     viewer: Viewer,
@@ -223,6 +225,8 @@ pub async fn undo(
     let mut tx = state.db.begin().await?;
     require_drawn(&mut tx, viewer.game_id).await?;
     body.check(&mut tx, viewer.game_id).await?;
+    discard_scores(&mut tx, viewer.game_id).await?;
+    update_stage(&mut tx, viewer.game_id, Stage::Playing).await?;
     sqlx::query("DELETE FROM soulmate_cards WHERE game_id = ?")
         .bind(viewer.game_id)
         .execute(&mut *tx)
@@ -239,12 +243,22 @@ async fn require_drawn(db: &mut SqliteConnection, game_id: i64) -> ApiResult<()>
     }
 }
 
+/// The end fixes who takes part, and with which card.
+async fn require_playing(db: &mut SqliteConnection, game_id: i64) -> ApiResult<()> {
+    if Stage::load(db, game_id).await? == Stage::Playing {
+        Ok(())
+    } else {
+        Err(ApiError::conflict("soulmates_ended"))
+    }
+}
+
 /// Gives spare pairs to players without a soulmate, as far as possible.
 /// With an odd number of them, one is left over, who has a card if possible.
 pub async fn replace(State(state): State<AppState>, viewer: Viewer) -> ApiResult<StatusCode> {
     viewer.require_helper()?;
     let mut tx = state.db.begin().await?;
     require_drawn(&mut tx, viewer.game_id).await?;
+    require_playing(&mut tx, viewer.game_id).await?;
     let cards = held_cards(&mut tx, viewer.game_id).await?;
     let alone = players_alone(&mut tx, viewer.game_id, &cards).await?;
     if alone.len() < 2 {
@@ -324,6 +338,7 @@ pub async fn stand_in(
     viewer.require_helper()?;
     let mut tx = state.db.begin().await?;
     require_drawn(&mut tx, viewer.game_id).await?;
+    require_playing(&mut tx, viewer.game_id).await?;
     let cards = held_cards(&mut tx, viewer.game_id).await?;
     let alone = players_alone(&mut tx, viewer.game_id, &cards).await?;
     if !alone.contains(&id) {
@@ -360,6 +375,8 @@ pub async fn stop_standing_in(
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
     viewer.require_helper()?;
+    let mut tx = state.db.begin().await?;
+    require_playing(&mut tx, viewer.game_id).await?;
     let stopped = sqlx::query(
         "UPDATE soulmate_cards SET stand_in_id = NULL
          WHERE game_id = ?1 AND stand_in_id IS NOT NULL AND codeword_id =
@@ -368,11 +385,12 @@ pub async fn stop_standing_in(
     )
     .bind(viewer.game_id)
     .bind(id)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?;
     if stopped.rows_affected() == 0 {
         return Err(ApiError::NOT_FOUND);
     }
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -400,4 +418,214 @@ pub async fn cards_pdf(State(state): State<AppState>, viewer: Viewer) -> ApiResu
         pdf::render_soulmates(&cards)
     })
     .await
+}
+
+#[derive(Deserialize)]
+pub struct StageChange {
+    /// What the helper saw. On an outdated screen, forward could mean back.
+    from: Stage,
+    stage: Stage,
+}
+
+/// Goes one stage forward or back. Asking for the current one is fine: another
+/// helper was faster.
+pub async fn set_stage(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(body): Json<StageChange>,
+) -> ApiResult<StatusCode> {
+    viewer.require_helper()?;
+    let mut tx = state.db.begin().await?;
+    require_drawn(&mut tx, viewer.game_id).await?;
+    let scoring = Scoring::load(&mut tx, viewer.game_id).await?;
+    if scoring.stage == body.stage {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    scoring.stage.require(body.from)?;
+    if !scoring.stage.is_next_to(body.stage) {
+        return Err(ApiError::conflict("soulmates_other_stage"));
+    }
+    match body.stage {
+        // Who takes part can change now, and then the forms no longer fit.
+        Stage::Playing => discard_scores(&mut tx, viewer.game_id).await?,
+        Stage::Matching if scoring.teams.is_empty() => {
+            return Err(ApiError::conflict("soulmates_nobody"));
+        }
+        Stage::Revealing if !scoring.all_checked() => {
+            return Err(ApiError::conflict("forms_missing"));
+        }
+        _ => {}
+    }
+    update_stage(&mut tx, viewer.game_id, body.stage).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The reveal always starts at the beginning.
+async fn update_stage(db: &mut SqliteConnection, game_id: i64, stage: Stage) -> ApiResult<()> {
+    sqlx::query("UPDATE games SET soulmates_stage = ?, soulmates_revealed = 0 WHERE id = ?")
+        .bind(stage)
+        .bind(game_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Forgets who found each other and what is on the forms.
+async fn discard_scores(db: &mut SqliteConnection, game_id: i64) -> ApiResult<()> {
+    for statement in [
+        "UPDATE codewords SET found = 0 WHERE game_id = ?",
+        "DELETE FROM soulmate_forms WHERE card_id IN
+         (SELECT id FROM soulmate_cards WHERE game_id = ?)",
+    ] {
+        sqlx::query(statement)
+            .bind(game_id)
+            .execute(&mut *db)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Cards are given by their code. Unlike an id, it is never used again after a
+/// new draw, so an outdated screen cannot change somebody else's form.
+#[derive(Deserialize)]
+pub struct Found {
+    /// The card of either of the two.
+    code: String,
+    found: bool,
+}
+
+/// Marks whether a pair found each other, which decides how many forms they
+/// have. The ones that were checked before are discarded.
+pub async fn set_found(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(body): Json<Found>,
+) -> ApiResult<StatusCode> {
+    viewer.require_helper()?;
+    let mut tx = state.db.begin().await?;
+    let scoring = Scoring::load(&mut tx, viewer.game_id).await?;
+    scoring.stage.require(Stage::Matching)?;
+    let pair = scoring
+        .pairs
+        .iter()
+        .find(|pair| pair.people.iter().any(|person| person.code == body.code))
+        .filter(|pair| pair.people.len() == 2)
+        .ok_or(ApiError::NOT_FOUND)?;
+    if pair.found != body.found {
+        sqlx::query("UPDATE codewords SET found = ? WHERE id = ?")
+            .bind(body.found)
+            .bind(pair.codeword_id)
+            .execute(&mut *tx)
+            .await?;
+        for person in &pair.people {
+            sqlx::query("DELETE FROM soulmate_forms WHERE card_id = ?")
+                .bind(person.card_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct Form {
+    /// The cards of everybody whose codeword is right.
+    guessed: HashSet<String>,
+}
+
+/// Saves what a form got right, which also marks it as checked. The code is the
+/// card of anybody in the team.
+pub async fn save_form(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(code): Path<String>,
+    Json(body): Json<Form>,
+) -> ApiResult<StatusCode> {
+    viewer.require_helper()?;
+    let mut tx = state.db.begin().await?;
+    let scoring = Scoring::load(&mut tx, viewer.game_id).await?;
+    scoring.stage.require(Stage::Guessing)?;
+    let team = scoring
+        .teams
+        .iter()
+        .find(|team| team.people.iter().any(|person| person.code == code))
+        .ok_or(ApiError::NOT_FOUND)?;
+    let mut guessed = vec![];
+    for code in &body.guessed {
+        let (pair, person) = scoring
+            .pairs
+            .iter()
+            .flat_map(|pair| pair.people.iter().map(move |person| (pair, person)))
+            .find(|(_, person)| person.code == *code)
+            .ok_or(ApiError::NOT_FOUND)?;
+        // Also not for a soulmate they didn't find.
+        if pair.codeword_id == team.codeword_id {
+            return Err(ApiError::invalid("own_codeword"));
+        }
+        guessed.push(person.card_id);
+    }
+
+    let form_id = team.form_id();
+    sqlx::query("DELETE FROM soulmate_forms WHERE card_id = ?")
+        .bind(form_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO soulmate_forms (card_id) VALUES (?)")
+        .bind(form_id)
+        .execute(&mut *tx)
+        .await?;
+    for card_id in guessed {
+        sqlx::query("INSERT INTO soulmate_guesses (form_id, guessed_card_id) VALUES (?, ?)")
+            .bind(form_id)
+            .bind(card_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A number instead of "one more", so that a double tap doesn't skip a place.
+#[derive(Deserialize)]
+pub struct Revealed {
+    /// What the helper saw, so that an outdated screen doesn't take back steps.
+    from: usize,
+    revealed: usize,
+}
+
+/// Decides how many steps the big screen shows.
+pub async fn reveal(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(body): Json<Revealed>,
+) -> ApiResult<StatusCode> {
+    viewer.require_helper()?;
+    let mut tx = state.db.begin().await?;
+    let scoring = Scoring::load(&mut tx, viewer.game_id).await?;
+    scoring.stage.require(Stage::Revealing)?;
+    let revealed = body.revealed.min(reveal_steps(&scoring.places()));
+    if scoring.revealed == revealed {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    if scoring.revealed != body.from {
+        return Err(ApiError::conflict("soulmates_other_stage"));
+    }
+    sqlx::query("UPDATE games SET soulmates_revealed = ? WHERE id = ?")
+        .bind(revealed as i64)
+        .bind(viewer.game_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The big screen with the scores.
+pub async fn board(
+    State(state): State<AppState>,
+    DashboardGame(game_id): DashboardGame,
+) -> ApiResult<Json<SoulmatesBoard>> {
+    let mut tx = state.db.begin().await?;
+    Ok(Json(soulmates_board_view(&mut tx, game_id).await?))
 }

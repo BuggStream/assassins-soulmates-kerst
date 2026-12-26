@@ -12,7 +12,9 @@
 //!
 //! The dashboard hangs on a public screen. [`dashboard_view`] gives it names
 //! and kills only, until the game is over. Then it also gets the whole story,
-//! see [`Recap`]. The admin panel shows everything, see `routes/admin.rs`.
+//! see [`Recap`]. The scores of Soulmates have a public screen too, for which
+//! [`soulmates_board_view`] leaves out everything that a helper hasn't revealed
+//! yet. The admin panel shows everything about Assassins, see `routes/admin.rs`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -24,6 +26,7 @@ use crate::{
     draft::{DraftMission, DraftPlayer, MIN_PLAYERS, Readiness},
     error::{ApiError, ApiResult},
     progress::Progress,
+    scores::{Part, Person, Place, Scoring, Stage, Team, reveal, reveal_steps},
     soulmates::{self, HeldCard},
 };
 
@@ -341,6 +344,8 @@ enum SoulmatesPhase {
         /// Players who are there, but whose soulmate isn't.
         alone: Vec<AloneView>,
         stand_ins: Vec<StandInView>,
+        /// `None` as long as Soulmates is still being played.
+        scoring: Option<ScoringView>,
     },
 }
 
@@ -390,6 +395,59 @@ struct StandInView {
 struct SpareView {
     word: String,
     codes: Vec<String>,
+}
+
+/// Everything after the end, also the scores that are still secret.
+#[derive(Serialize)]
+struct ScoringView {
+    stage: Stage,
+    /// Sorted by codeword, to look up what is on a form.
+    pairs: Vec<ScoringPair>,
+    /// One for every team.
+    forms: Vec<FormView>,
+    /// Only while revealing.
+    reveal: Option<RevealView>,
+}
+
+#[derive(Serialize)]
+struct ScoringPair {
+    word: String,
+    found: bool,
+    people: Vec<PersonView>,
+}
+
+#[derive(Serialize)]
+struct PersonView {
+    code: String,
+    name: String,
+}
+
+#[derive(Serialize)]
+struct FormView {
+    people: Vec<PersonView>,
+    /// The codes of everybody whose codeword is right. `None` if not checked yet.
+    guessed: Option<Vec<String>>,
+}
+
+#[derive(Serialize)]
+struct RevealView {
+    revealed: usize,
+    steps: usize,
+    /// Best first.
+    places: Vec<PlaceView>,
+}
+
+#[derive(Serialize)]
+struct PlaceView {
+    rank: usize,
+    score: i64,
+    teams: Vec<TeamView>,
+}
+
+#[derive(Serialize)]
+struct TeamView {
+    names: Vec<String>,
+    parts: Vec<Part>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -447,7 +505,7 @@ async fn drawn_soulmates(
          WHERE c.game_id = ? ORDER BY c.replaced DESC, c.code",
     )
     .bind(game_id)
-    .fetch_all(db)
+    .fetch_all(&mut *db)
     .await?;
     let held: Vec<HeldCard> = cards
         .iter()
@@ -557,7 +615,87 @@ async fn drawn_soulmates(
         spares,
         alone,
         stand_ins,
+        scoring: scoring_view(Scoring::load(db, game_id).await?),
     })
+}
+
+fn scoring_view(scoring: Scoring) -> Option<ScoringView> {
+    if scoring.stage == Stage::Playing {
+        return None;
+    }
+    let people = |people: &[Person]| -> Vec<PersonView> {
+        people
+            .iter()
+            .map(|person| PersonView {
+                code: person.code.clone(),
+                name: person.name.clone(),
+            })
+            .collect()
+    };
+    let mut pairs: Vec<ScoringPair> = scoring
+        .pairs
+        .iter()
+        .map(|pair| ScoringPair {
+            word: pair.word.clone(),
+            found: pair.found,
+            people: people(&pair.people),
+        })
+        .collect();
+    pairs.sort_by_cached_key(|pair| pair.word.to_lowercase());
+    let everybody: Vec<&Person> = scoring.pairs.iter().flat_map(|p| &p.people).collect();
+    let forms = scoring
+        .teams
+        .iter()
+        .map(|team| FormView {
+            people: people(&team.people),
+            guessed: team.guessed.as_ref().map(|cards| {
+                everybody
+                    .iter()
+                    .filter(|person| cards.contains(&person.card_id))
+                    .map(|person| person.code.clone())
+                    .collect()
+            }),
+        })
+        .collect();
+    let reveal = (scoring.stage == Stage::Revealing).then(|| {
+        let places = scoring.places();
+        RevealView {
+            revealed: scoring.revealed,
+            steps: reveal_steps(&places),
+            places: place_views(&scoring, &places),
+        }
+    });
+    Some(ScoringView {
+        stage: scoring.stage,
+        pairs,
+        forms,
+        reveal,
+    })
+}
+
+fn place_views(scoring: &Scoring, places: &[Place]) -> Vec<PlaceView> {
+    places
+        .iter()
+        .map(|place| PlaceView {
+            rank: place.rank,
+            score: place.score,
+            teams: place
+                .teams
+                .iter()
+                .map(|&index| {
+                    let team = &scoring.teams[index];
+                    TeamView {
+                        names: names_of(team),
+                        parts: scoring.parts(team),
+                    }
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+fn names_of(team: &Team) -> Vec<String> {
+    team.people.iter().map(|p| p.name.clone()).collect()
 }
 
 fn winners<'a>(progress: &Progress, players: impl Iterator<Item = (i64, &'a str)>) -> Vec<String> {
@@ -568,6 +706,7 @@ fn winners<'a>(progress: &Progress, players: impl Iterator<Item = (i64, &'a str)
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DashboardView {
     name: String,
     started: bool,
@@ -579,6 +718,8 @@ pub struct DashboardView {
     winners: Vec<String>,
     /// Holds every mission that was played, so only for a finished game.
     recap: Option<Recap>,
+    /// There is a screen with the scores of Soulmates.
+    soulmates_ended: bool,
 }
 
 #[derive(Serialize)]
@@ -677,6 +818,7 @@ pub async fn dashboard_view(db: &mut SqliteConnection, game_id: i64) -> ApiResul
         leaderboard: vec![],
         winners: vec![],
         recap: None,
+        soulmates_ended: Stage::load(&mut *db, game_id).await? != Stage::Playing,
     };
     let mut players: Vec<(i64, String)> =
         sqlx::query_as("SELECT id, name FROM players WHERE game_id = ?")
@@ -728,6 +870,113 @@ pub async fn dashboard_view(db: &mut SqliteConnection, game_id: i64) -> ApiResul
     if progress.is_finished() {
         view.recap = Some(recap(db, game_id, &progress, &names).await?);
     }
+    Ok(view)
+}
+
+/// What everybody may see of the scores of Soulmates.
+#[derive(Serialize)]
+pub struct SoulmatesBoard {
+    name: String,
+    stage: Stage,
+    /// This and the number of steps are 0 before the reveal.
+    teams: usize,
+    steps: usize,
+    revealed: usize,
+    /// Those that were revealed, best first.
+    places: Vec<PlaceView>,
+    /// The names of each team in the finale, as long as their scores are secret.
+    finalists: Vec<Vec<String>>,
+    /// Only at the very end.
+    guesses: Option<GuessesView>,
+}
+
+/// Who guessed whom. People are given by their place in the circle.
+#[derive(Serialize)]
+struct GuessesView {
+    /// Soulmates stand next to each other.
+    circle: Vec<String>,
+    pairs: Vec<GuessesPair>,
+    /// One for every team.
+    forms: Vec<GuessesForm>,
+}
+
+#[derive(Serialize)]
+struct GuessesPair {
+    people: Vec<usize>,
+    found: bool,
+}
+
+#[derive(Serialize)]
+struct GuessesForm {
+    people: Vec<usize>,
+    guessed: Vec<usize>,
+}
+
+fn guesses_view(scoring: &Scoring) -> GuessesView {
+    let everybody: Vec<&Person> = scoring.pairs.iter().flat_map(|p| &p.people).collect();
+    let spots = |wanted: &dyn Fn(i64) -> bool| -> Vec<usize> {
+        let people = everybody.iter().enumerate();
+        people
+            .filter(|(_, person)| wanted(person.card_id))
+            .map(|(spot, _)| spot)
+            .collect()
+    };
+    let spots_of = |people: &[Person]| spots(&|id| people.iter().any(|p| p.card_id == id));
+    GuessesView {
+        circle: everybody.iter().map(|person| person.name.clone()).collect(),
+        pairs: scoring
+            .pairs
+            .iter()
+            .map(|pair| GuessesPair {
+                people: spots_of(&pair.people),
+                found: pair.found,
+            })
+            .collect(),
+        forms: scoring
+            .teams
+            .iter()
+            .map(|team| GuessesForm {
+                people: spots_of(&team.people),
+                guessed: spots(&|id| team.guessed.as_ref().is_some_and(|c| c.contains(&id))),
+            })
+            .collect(),
+    }
+}
+
+pub async fn soulmates_board_view(
+    db: &mut SqliteConnection,
+    game_id: i64,
+) -> ApiResult<SoulmatesBoard> {
+    let name = sqlx::query_scalar("SELECT name FROM games WHERE id = ?")
+        .bind(game_id)
+        .fetch_one(&mut *db)
+        .await?;
+    let scoring = Scoring::load(db, game_id).await?;
+    let mut view = SoulmatesBoard {
+        name,
+        stage: scoring.stage,
+        teams: 0,
+        steps: 0,
+        revealed: 0,
+        places: vec![],
+        finalists: vec![],
+        guesses: None,
+    };
+    if scoring.stage != Stage::Revealing {
+        return Ok(view);
+    }
+    let places = scoring.places();
+    let shown = reveal(&places, scoring.revealed);
+    view.teams = scoring.teams.len();
+    view.steps = reveal_steps(&places);
+    view.revealed = scoring.revealed;
+    view.places = place_views(&scoring, shown.places);
+    view.finalists = shown
+        .finalists
+        .iter()
+        .map(|&index| names_of(&scoring.teams[index]))
+        .collect();
+    view.guesses = shown.guesses.then(|| guesses_view(&scoring));
     Ok(view)
 }
 
