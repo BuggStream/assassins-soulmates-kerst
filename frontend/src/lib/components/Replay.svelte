@@ -31,9 +31,17 @@
 	const LABEL_DISTANCE = 0.8;
 	/** The mission needs this much width between the players. */
 	const MIN_MIDDLE = 22;
+	/** The awards get a second scene when their text would have to be smaller than this. */
+	const MIN_AWARDS_SCALE = 0.8;
 
-	const scenes = $derived(makeScenes(recap));
+	let width = $state(0);
+	let height = $state(0);
+	/** How high all awards together are at the smallest scale. */
+	let awardsHeight = $state(0);
+
 	const awards = $derived(makeAwards(recap));
+	const splitAwards = $derived(awardsHeight > height);
+	const scenes = $derived(makeScenes(recap, splitAwards));
 	const places = $derived(
 		spread(
 			scenes.map((s) => s.ring),
@@ -42,7 +50,9 @@
 	);
 	const timeUp = $derived(scenes[scenes.length - 1].ring.length > 1);
 
-	let index = $state(0);
+	let position = $state(0);
+	/** There is a scene less when the screen grows and all awards fit together again. */
+	const index = $derived(Math.min(position, scenes.length - 1));
 	/** The second half of an elimination: the victim leaves and the circle closes. */
 	let out = $state(false);
 	let paused = $state(false);
@@ -65,15 +75,15 @@
 
 	/** Long enough to read everything aloud. */
 	function duration(scene: Scene) {
-		if (scene.kind === 'awards') return 4000 + awards.length * 2500;
+		if (scene.kind === 'awards') return 4000 + scene.awards.length * 2500;
 		if (!('victim' in scene)) return 7000;
 		return 3000 + 45 * scene.mission.length;
 	}
 
 	function show(next: number, gliding = false) {
-		index = (next + scenes.length) % scenes.length;
+		position = (next + scenes.length) % scenes.length;
 		out = false;
-		if (!gliding) fractions.set(places[index], { duration: 0 });
+		if (!gliding) fractions.set(places[position], { duration: 0 });
 	}
 
 	function advance() {
@@ -95,8 +105,6 @@
 		return () => clearTimeout(timer);
 	});
 
-	let width = $state(0);
-	let height = $state(0);
 	let em = $state(16);
 	let stage: HTMLElement;
 	$effect(() => {
@@ -212,6 +220,21 @@
 
 <svelte:document onvisibilitychange={() => (hidden = document.hidden)} />
 
+{#snippet awardList(awards: Award[])}
+	<p class="who">{nl.replay.awardsTitle}</p>
+	<dl>
+		{#each awards as award (award.kind)}
+			<div>
+				<dt>{nl.replay.awards[award.kind].title}</dt>
+				<dd>
+					<strong>{awardedTo(award)}</strong>
+					<small>{nl.replay.awards[award.kind].why(award.count)}</small>
+				</dd>
+			</div>
+		{/each}
+	</dl>
+{/snippet}
+
 <section aria-label={nl.replay.title}>
 	<div
 		class={['stage', { closing: out, clear: scene.kind === 'awards' }]}
@@ -269,6 +292,10 @@
 					</span>
 				{/each}
 			{/if}
+			<!-- Never visible: only to measure whether all awards fit on one screen. -->
+			<div class="measure" aria-hidden="true" style:font-size="{MIN_AWARDS_SCALE}em">
+				<div class="text" bind:offsetHeight={awardsHeight}>{@render awardList(awards)}</div>
+			</div>
 			<div
 				class="middle"
 				style:width="{inner.width}px"
@@ -306,18 +333,7 @@
 							{/if}
 						</div>
 					{:else if scene.kind === 'awards'}
-						<p class="who">{nl.replay.awardsTitle}</p>
-						<dl>
-							{#each awards as award (award.kind)}
-								<div>
-									<dt>{nl.replay.awards[award.kind].title}</dt>
-									<dd>
-										<strong>{awardedTo(award)}</strong>
-										<small>{nl.replay.awards[award.kind].why(award.count)}</small>
-									</dd>
-								</div>
-							{/each}
-						</dl>
+						{@render awardList(scene.awards)}
 					{:else}
 						{#if timeUp}<p>{nl.replay.timeUp(scene.ring.length)}</p>{/if}
 						<p class="big">{nl.dashboard.winner(winners)}</p>
@@ -463,6 +479,15 @@
 		align-items: center;
 		text-align: center;
 		transform: translate(-50%, -50%);
+	}
+
+	.measure {
+		position: absolute;
+		top: 0;
+		left: 0;
+		width: 100%;
+		text-align: center;
+		visibility: hidden;
 	}
 
 	.text {

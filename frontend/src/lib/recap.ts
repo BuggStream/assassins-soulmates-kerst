@@ -16,7 +16,9 @@ export type Scene = {
 	/** Who is still in when the scene starts, in hunting order. */
 	ring: number[];
 } & (
-	| { kind: 'start' | 'awards' | 'finale' }
+	| { kind: 'start' | 'finale' }
+	/** There can be two of these, see {@link makeScenes}. */
+	| { kind: 'awards'; awards: Award[] }
 	/** A mission that turned out too hard. The one it was swapped for comes next. */
 	| ({ kind: 'swap' } & Hunt)
 	/** The victim is out at the end of these two. */
@@ -25,7 +27,8 @@ export type Scene = {
 	| ({ kind: 'unfinished'; hunter: number } & Hunt)
 );
 
-export function makeScenes(recap: Recap): Scene[] {
+/** The awards get two scenes with `splitAwards`, for when they don't fit on one screen. */
+export function makeScenes(recap: Recap, splitAwards = false): Scene[] {
 	let ring = recap.circle.map((_, place) => place);
 	const scenes: Scene[] = [{ kind: 'start', ring }];
 	const addHunt = (kind: 'kill' | 'stop' | 'unfinished', victim: number, step?: number) => {
@@ -43,7 +46,11 @@ export function makeScenes(recap: Recap): Scene[] {
 		ring = ring.filter((player) => player !== victim);
 	}
 	for (const player of ring) addHunt('unfinished', player);
-	if (makeAwards(recap).length > 0) scenes.push({ kind: 'awards', ring });
+	const awards = makeAwards(recap);
+	const half = splitAwards ? Math.ceil(awards.length / 2) : awards.length;
+	for (const part of [awards.slice(0, half), awards.slice(half)]) {
+		if (part.length > 0) scenes.push({ kind: 'awards', ring, awards: part });
+	}
 	scenes.push({ kind: 'finale', ring });
 	return scenes;
 }

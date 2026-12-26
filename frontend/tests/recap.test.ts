@@ -64,6 +64,35 @@ test('every mission still in play is shown when time is up', () => {
 	]);
 });
 
+test('awards that do not fit together get two scenes', () => {
+	const recap = game(
+		8,
+		[
+			[2, 1],
+			[3, 1],
+			[4, 1],
+			[1, 0],
+			[6, 5],
+			[5, 0],
+			[7, 0]
+		],
+		[0, 0, 1, 0, 0, 0, 3]
+	);
+	const parts = (recap: Recap, split: boolean) =>
+		makeScenes(recap, split).flatMap((s) => (s.kind === 'awards' ? [s.awards] : []));
+	assert.deepEqual(parts(recap, false), [makeAwards(recap)]);
+	const split = parts(recap, true);
+	assert.deepEqual(
+		split.map((part) => part.length),
+		[4, 3]
+	);
+	assert.deepEqual(split.flat(), makeAwards(recap));
+	// A second scene is never empty, and without awards there is none at all.
+	const one = game(3, [[1, 0]]);
+	assert.deepEqual(parts(one, true), [makeAwards(one)]);
+	assert.deepEqual(parts(game(6, [[1, 0]]), true), []);
+});
+
 test('awards go to the right players', () => {
 	// 1 takes three in a row, and is then caught by 0. Player 7 never scores.
 	const recap = game(
