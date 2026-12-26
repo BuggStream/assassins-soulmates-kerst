@@ -80,12 +80,13 @@ test('awards go to the right players', () => {
 		[0, 0, 1, 0, 0, 0, 3]
 	);
 	assert.deepEqual(awards(recap), {
-		first: [[2], 0],
 		streak: [[1], 3],
 		bigFish: [[0], 3],
 		// 4 and then 1 were after 5, and 6 and then 5 were after 7.
 		elusive: [[5, 7], 2],
+		persistent: [[0], 2],
 		quiet: [[7], 0],
+		shortLived: [[1], 3],
 		hardTarget: [[6], 3]
 	});
 });
@@ -130,6 +131,70 @@ test('a hunter who stopped was not outlasted', () => {
 	assert.equal(awards(game(6, steps.slice(0, 2))).elusive, undefined);
 });
 
+test('finishing a mission counts everybody who had it before', () => {
+	// 3, 2 and then 1 had the card about 4. It makes no difference that 2 stopped.
+	const steps: [number, number | null][] = [
+		[3, 2],
+		[2, null],
+		[1, 0],
+		[4, 0]
+	];
+	assert.deepEqual(awards(game(8, steps)).persistent, [[0], 3]);
+	// Nobody knows who had which mission after a swap.
+	assert.equal(awards(game(8, steps, [0, 0, 0, 0, 1])).persistent, undefined);
+	// The mission has to succeed.
+	assert.equal(awards(game(8, steps.slice(0, 3))).persistent, undefined);
+	assert.equal(awards(game(8, [...steps.slice(0, 3), [4, null]])).persistent, undefined);
+	// Every hunter who goes on has a card that somebody had before.
+	assert.equal(
+		awards(
+			game(8, [
+				[1, 0],
+				[2, 0]
+			])
+		).persistent,
+		undefined
+	);
+});
+
+test('scoring and still being out early is an award', () => {
+	const steps: [number, number | null][] = [
+		[2, 1],
+		[3, 1],
+		[1, 0],
+		[5, 4]
+	];
+	assert.deepEqual(awards(game(8, steps)).shortLived, [[1], 2]);
+	// With fewer players, 1 outlasted half of the others.
+	assert.equal(awards(game(5, steps.slice(0, 3))).shortLived, undefined);
+	// Once isn't enough.
+	assert.equal(awards(game(8, steps.slice(1))).shortLived, undefined);
+});
+
+test('a late bloomer starts late and still scores twice', () => {
+	const steps: [number, number | null][] = [
+		[1, 0],
+		[2, 0],
+		[3, 0],
+		[5, 4],
+		[0, 6],
+		[4, 6]
+	];
+	assert.deepEqual(awards(game(7, steps)).lateBloomer, [[6], 2]);
+	assert.equal(awards(game(7, steps.slice(0, 5))).lateBloomer, undefined);
+	// Scoring twice isn't late when hardly anybody is out.
+	assert.equal(
+		awards(
+			game(9, [
+				[1, 0],
+				[3, 2],
+				[4, 2]
+			])
+		).lateBloomer,
+		undefined
+	);
+});
+
 test('awards that say nothing are left out', () => {
 	assert.deepEqual(
 		awards(
@@ -140,7 +205,7 @@ test('awards that say nothing are left out', () => {
 		),
 		{ quiet: [[0], 0] }
 	);
-	// The first victim isn't the longest quiet player as well.
+	// The first victim isn't the longest quiet player.
 	assert.deepEqual(
 		awards(
 			game(3, [
@@ -148,7 +213,7 @@ test('awards that say nothing are left out', () => {
 				[2, 0]
 			])
 		),
-		{ first: [[1], 0], streak: [[0], 2], quiet: [[2], 0] }
+		{ streak: [[0], 2], quiet: [[2], 0] }
 	);
 	assert.deepEqual(
 		awards(
@@ -157,7 +222,7 @@ test('awards that say nothing are left out', () => {
 				[0, 2]
 			])
 		),
-		{ first: [[1], 0], elusive: [[2], 2] }
+		{ elusive: [[2], 2] }
 	);
 	// Everybody who never scored was out in the first half, and nobody swapped.
 	const early = awards(
@@ -172,7 +237,7 @@ test('awards that say nothing are left out', () => {
 	assert.equal(early.quiet, undefined);
 	assert.equal(early.hardTarget, undefined);
 	// Too many players share these.
-	assert.deepEqual(awards(game(9, [[1, 0]], [1, 1, 1, 1])), { first: [[1], 0] });
+	assert.deepEqual(awards(game(9, [[1, 0]], [1, 1, 1, 1])), {});
 });
 
 test('players keep their order, spread evenly, and hardly move', () => {

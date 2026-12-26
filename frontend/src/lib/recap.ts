@@ -49,10 +49,22 @@ export function makeScenes(recap: Recap): Scene[] {
 }
 
 export interface Award {
-	kind: 'first' | 'streak' | 'chain' | 'bigFish' | 'elusive' | 'quiet' | 'hardTarget';
+	kind:
+		| 'streak'
+		| 'chain'
+		| 'bigFish'
+		| 'elusive'
+		| 'persistent'
+		| 'quiet'
+		| 'shortLived'
+		| 'lateBloomer'
+		| 'hardTarget';
 	/** For a chain, everybody caught the next one in this list. */
 	players: number[];
-	/** Kills in a row, kills of the big fish, hunters outlasted, or the number of swaps. */
+	/**
+	 * Kills in a row, kills of the big fish, hunters outlasted, earlier holders of the
+	 * card, kills of the short-lived or late player, or the number of swaps.
+	 */
 	count: number;
 }
 
@@ -74,9 +86,6 @@ export function makeAwards({ circle, steps }: Recap): Award[] {
 		killer === null ? [] : [{ victim, killer }]
 	);
 	const score = (player: number) => kills.filter(({ killer }) => killer === player).length;
-
-	const first = kills.at(0)?.victim;
-	if (first !== undefined) give('first', [first]);
 
 	let run = 0;
 	const runs = kills.map(({ killer }, index) => {
@@ -115,10 +124,19 @@ export function makeAwards({ circle, steps }: Recap): Award[] {
 	}
 
 	const outlasted = circle.map(() => 0);
+	/** How many hunters lost the card about this player, also by stopping. */
+	const passedOn = circle.map(() => 0);
+	/** Kills with a card that others had before, and how many of them. */
+	const takenOver: { killer: number; holders: number }[] = [];
 	let ring = everyone;
 	for (const { victim, killer } of steps) {
 		const target = ring[(ring.indexOf(victim) + 1) % ring.length];
 		if (killer !== null) outlasted[target] += 1;
+		passedOn[target] += 1;
+		// After a swap it's unknown who had which mission.
+		if (killer !== null && circle[victim].missions.length === 1) {
+			takenOver.push({ killer, holders: passedOn[victim] });
+		}
 		ring = ring.filter((player) => player !== victim);
 	}
 	const toughest = Math.max(...outlasted);
@@ -127,6 +145,16 @@ export function makeAwards({ circle, steps }: Recap): Award[] {
 			'elusive',
 			everyone.filter((player) => outlasted[player] === toughest),
 			toughest
+		);
+	}
+
+	// One earlier holder isn't special: every second kill is with the victim's card.
+	const mostHolders = Math.max(0, ...takenOver.map(({ holders }) => holders));
+	if (mostHolders >= 2) {
+		give(
+			'persistent',
+			takenOver.filter(({ holders }) => holders === mostHolders).map(({ killer }) => killer),
+			mostHolders
 		);
 	}
 
@@ -143,6 +171,23 @@ export function makeAwards({ circle, steps }: Recap): Award[] {
 	} else if (lastQuiet >= half) {
 		give('quiet', [steps[lastQuiet].victim]);
 	}
+
+	const early = steps.filter((_, index) => index < half).map(({ victim }) => victim);
+	const bravest = Math.max(0, ...early.map(score));
+	if (bravest >= 2) {
+		give(
+			'shortLived',
+			early.filter((player) => score(player) === bravest),
+			bravest
+		);
+	}
+
+	// Whoever scored first when at least half of the others were already out.
+	const firstKill = (player: number) => steps.findIndex(({ killer }) => killer === player);
+	const late = everyone
+		.filter((player) => score(player) >= 2 && firstKill(player) >= half)
+		.sort((a, b) => firstKill(b) - firstKill(a));
+	if (late.length > 0) give('lateBloomer', [late[0]], score(late[0]));
 
 	const swaps = (player: number) => circle[player].missions.length - 1;
 	const most = Math.max(0, ...everyone.map(swaps));
