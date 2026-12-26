@@ -369,7 +369,6 @@ export const nl = {
 			`De tijd is om. Van de ${players} overgebleven spelers de meeste uitschakelingen:`,
 		awardsTitle: 'Eervolle vermeldingen',
 		awards: {
-			first: { title: 'Eerste slachtoffer', why: () => 'lag er als eerste uit' },
 			streak: { title: 'Op dreef', why: (n: number) => `${n} uitschakelingen op rij` },
 			chain: {
 				title: 'Kettingreactie',
@@ -380,7 +379,23 @@ export const nl = {
 				why: (n: number) => `ving een agent met ${count(n, 'uitschakeling', 'uitschakelingen')}`
 			},
 			elusive: { title: 'Ongrijpbaar', why: (n: number) => `overleefde ${n} jagers` },
+			persistent: {
+				title: 'Doorzetter',
+				why: (n: number) => `voltooide een missie die ${n} anderen niet lukte`
+			},
 			quiet: { title: 'Stille overlever', why: () => 'hield het lang vol zonder uitschakeling' },
+			truce: {
+				title: 'Kerstbestand',
+				why: (n: number) => `${n} buren op rij zonder één uitschakeling`
+			},
+			shortLived: {
+				title: 'Kort maar krachtig',
+				why: (n: number) => `lag er vroeg uit, maar met ${n} uitschakelingen`
+			},
+			lateBloomer: {
+				title: 'Laatbloeier',
+				why: (n: number) => `begon laat, maar kwam nog tot ${n} uitschakelingen`
+			},
 			hardTarget: {
 				title: 'Lastig doelwit',
 				why: (n: number) => `missie ${n === 1 ? 'één keer' : `${n} keer`} omgeruild`

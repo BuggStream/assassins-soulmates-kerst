@@ -16,7 +16,9 @@ export type Scene = {
 	/** Who is still in when the scene starts, in hunting order. */
 	ring: number[];
 } & (
-	| { kind: 'start' | 'awards' | 'finale' }
+	| { kind: 'start' | 'finale' }
+	/** There can be two of these, see {@link makeScenes}. */
+	| { kind: 'awards'; awards: Award[] }
 	/** A mission that turned out too hard. The one it was swapped for comes next. */
 	| ({ kind: 'swap' } & Hunt)
 	/** The victim is out at the end of these two. */
@@ -25,7 +27,8 @@ export type Scene = {
 	| ({ kind: 'unfinished'; hunter: number } & Hunt)
 );
 
-export function makeScenes(recap: Recap): Scene[] {
+/** The awards get two scenes with `splitAwards`, for when they don't fit on one screen. */
+export function makeScenes(recap: Recap, splitAwards = false): Scene[] {
 	let ring = recap.circle.map((_, place) => place);
 	const scenes: Scene[] = [{ kind: 'start', ring }];
 	const addHunt = (kind: 'kill' | 'stop' | 'unfinished', victim: number, step?: number) => {
@@ -43,16 +46,36 @@ export function makeScenes(recap: Recap): Scene[] {
 		ring = ring.filter((player) => player !== victim);
 	}
 	for (const player of ring) addHunt('unfinished', player);
-	if (makeAwards(recap).length > 0) scenes.push({ kind: 'awards', ring });
+	const awards = makeAwards(recap);
+	const half = splitAwards ? Math.ceil(awards.length / 2) : awards.length;
+	for (const part of [awards.slice(0, half), awards.slice(half)]) {
+		if (part.length > 0) scenes.push({ kind: 'awards', ring, awards: part });
+	}
 	scenes.push({ kind: 'finale', ring });
 	return scenes;
 }
 
 export interface Award {
-	kind: 'first' | 'streak' | 'chain' | 'bigFish' | 'elusive' | 'quiet' | 'hardTarget';
-	/** For a chain, everybody caught the next one in this list. */
+	kind:
+		| 'streak'
+		| 'chain'
+		| 'bigFish'
+		| 'elusive'
+		| 'persistent'
+		| 'quiet'
+		| 'truce'
+		| 'shortLived'
+		| 'lateBloomer'
+		| 'hardTarget';
+	/**
+	 * For a chain, everybody caught the next one in this list. For a truce, everybody
+	 * had the next one as their first target.
+	 */
 	players: number[];
-	/** Kills in a row, kills of the big fish, hunters outlasted, or the number of swaps. */
+	/**
+	 * Kills in a row, kills of the big fish, hunters outlasted, earlier holders of the
+	 * card, players in the truce, kills of the short-lived or late player, or swaps.
+	 */
 	count: number;
 }
 
@@ -60,6 +83,7 @@ export interface Award {
 const MAX_SHARED = 3;
 /** Two in a row happens in nearly every game. */
 const MIN_CHAIN = 3;
+const MIN_TRUCE = 3;
 
 export function makeAwards({ circle, steps }: Recap): Award[] {
 	const awards: Award[] = [];
@@ -74,9 +98,6 @@ export function makeAwards({ circle, steps }: Recap): Award[] {
 		killer === null ? [] : [{ victim, killer }]
 	);
 	const score = (player: number) => kills.filter(({ killer }) => killer === player).length;
-
-	const first = kills.at(0)?.victim;
-	if (first !== undefined) give('first', [first]);
 
 	let run = 0;
 	const runs = kills.map(({ killer }, index) => {
@@ -115,10 +136,19 @@ export function makeAwards({ circle, steps }: Recap): Award[] {
 	}
 
 	const outlasted = circle.map(() => 0);
+	/** How many hunters lost the card about this player, also by stopping. */
+	const passedOn = circle.map(() => 0);
+	/** Kills with a card that others had before, and how many of them. */
+	const takenOver: { killer: number; holders: number }[] = [];
 	let ring = everyone;
 	for (const { victim, killer } of steps) {
 		const target = ring[(ring.indexOf(victim) + 1) % ring.length];
 		if (killer !== null) outlasted[target] += 1;
+		passedOn[target] += 1;
+		// After a swap it's unknown who had which mission.
+		if (killer !== null && circle[victim].missions.length === 1) {
+			takenOver.push({ killer, holders: passedOn[victim] });
+		}
 		ring = ring.filter((player) => player !== victim);
 	}
 	const toughest = Math.max(...outlasted);
@@ -127,6 +157,16 @@ export function makeAwards({ circle, steps }: Recap): Award[] {
 			'elusive',
 			everyone.filter((player) => outlasted[player] === toughest),
 			toughest
+		);
+	}
+
+	// One earlier holder isn't special: every second kill is with the victim's card.
+	const mostHolders = Math.max(0, ...takenOver.map(({ holders }) => holders));
+	if (mostHolders >= 2) {
+		give(
+			'persistent',
+			takenOver.filter(({ holders }) => holders === mostHolders).map(({ killer }) => killer),
+			mostHolders
 		);
 	}
 
@@ -143,6 +183,35 @@ export function makeAwards({ circle, steps }: Recap): Award[] {
 	} else if (lastQuiet >= half) {
 		give('quiet', [steps[lastQuiet].victim]);
 	}
+
+	// The longest row in the circle without a single kill. Early on that's nearly
+	// everyone, and when nobody has a kill at all it's no award.
+	let truce: number[] = [];
+	for (const start of everyone) {
+		const row = [...everyone.slice(start), ...everyone.slice(0, start)];
+		const end = row.findIndex((player) => score(player) > 0);
+		if (end > truce.length) truce = row.slice(0, end);
+	}
+	if (truce.length >= MIN_TRUCE && steps.length >= half) {
+		awards.push({ kind: 'truce', players: truce, count: truce.length });
+	}
+
+	const early = steps.filter((_, index) => index < half).map(({ victim }) => victim);
+	const bravest = Math.max(0, ...early.map(score));
+	if (bravest >= 2) {
+		give(
+			'shortLived',
+			early.filter((player) => score(player) === bravest),
+			bravest
+		);
+	}
+
+	// Whoever scored first when at least half of the others were already out.
+	const firstKill = (player: number) => steps.findIndex(({ killer }) => killer === player);
+	const late = everyone
+		.filter((player) => score(player) >= 2 && firstKill(player) >= half)
+		.sort((a, b) => firstKill(b) - firstKill(a));
+	if (late.length > 0) give('lateBloomer', [late[0]], score(late[0]));
 
 	const swaps = (player: number) => circle[player].missions.length - 1;
 	const most = Math.max(0, ...everyone.map(swaps));
