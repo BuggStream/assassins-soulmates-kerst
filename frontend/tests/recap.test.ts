@@ -65,19 +65,15 @@ test('every mission still in play is shown when time is up', () => {
 });
 
 test('awards that do not fit together get two scenes', () => {
-	const recap = game(
-		8,
-		[
-			[2, 1],
-			[3, 1],
-			[4, 1],
-			[1, 0],
-			[6, 5],
-			[5, 0],
-			[7, 0]
-		],
-		[0, 0, 1, 0, 0, 0, 3]
-	);
+	const recap = game(8, [
+		[2, 1],
+		[3, 1],
+		[4, 1],
+		[1, 0],
+		[6, 5],
+		[5, 0],
+		[7, 0]
+	]);
 	const parts = (recap: Recap, split: boolean) =>
 		makeScenes(recap, split).flatMap((s) => (s.kind === 'awards' ? [s.awards] : []));
 	assert.deepEqual(parts(recap, false), [makeAwards(recap)]);
@@ -115,6 +111,7 @@ test('awards go to the right players', () => {
 		elusive: [[5, 7], 2],
 		persistent: [[0], 2],
 		quiet: [[7], 0],
+		truce: [[2, 3, 4], 3],
 		shortLived: [[1], 3],
 		hardTarget: [[6], 3]
 	});
@@ -184,6 +181,39 @@ test('finishing a mission counts everybody who had it before', () => {
 		).persistent,
 		undefined
 	);
+});
+
+test('a truce is the longest row in the circle without a kill', () => {
+	const steps: [number, number | null][] = [
+		[1, 0],
+		[3, 2],
+		[5, 4],
+		[6, 4],
+		[7, 4]
+	];
+	// Not 5, 6 and 7 alone, because the row goes on past the end of the circle.
+	const beyond: [number, number | null][] = [
+		[2, 1],
+		[4, 3],
+		[5, null],
+		[6, 3],
+		[7, 3]
+	];
+	assert.deepEqual(awards(game(8, steps)).truce, [[5, 6, 7], 3]);
+	assert.deepEqual(awards(game(8, beyond)).truce, [[4, 5, 6, 7, 0], 5]);
+	// Two in a row isn't special, and neither is a row when hardly anybody is out.
+	assert.equal(awards(game(7, steps.slice(0, 4))).truce, undefined);
+	assert.equal(awards(game(8, steps.slice(0, 3))).truce, undefined);
+	// The first of two equally long rows.
+	const equal: [number, number | null][] = [
+		[1, 0],
+		[2, 0],
+		[3, 0],
+		[5, 4],
+		[6, 4],
+		[7, 4]
+	];
+	assert.deepEqual(awards(game(8, equal)).truce, [[1, 2, 3], 3]);
 });
 
 test('scoring and still being out early is an award', () => {

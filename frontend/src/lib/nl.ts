@@ -384,6 +384,10 @@ export const nl = {
 				why: (n: number) => `voltooide een missie die ${n} anderen niet lukte`
 			},
 			quiet: { title: 'Stille overlever', why: () => 'hield het lang vol zonder uitschakeling' },
+			truce: {
+				title: 'Kerstbestand',
+				why: (n: number) => `${n} buren op rij zonder één uitschakeling`
+			},
 			shortLived: {
 				title: 'Kort maar krachtig',
 				why: (n: number) => `lag er vroeg uit, maar met ${n} uitschakelingen`

@@ -63,14 +63,18 @@ export interface Award {
 		| 'elusive'
 		| 'persistent'
 		| 'quiet'
+		| 'truce'
 		| 'shortLived'
 		| 'lateBloomer'
 		| 'hardTarget';
-	/** For a chain, everybody caught the next one in this list. */
+	/**
+	 * For a chain, everybody caught the next one in this list. For a truce, everybody
+	 * had the next one as their first target.
+	 */
 	players: number[];
 	/**
 	 * Kills in a row, kills of the big fish, hunters outlasted, earlier holders of the
-	 * card, kills of the short-lived or late player, or the number of swaps.
+	 * card, players in the truce, kills of the short-lived or late player, or swaps.
 	 */
 	count: number;
 }
@@ -79,6 +83,7 @@ export interface Award {
 const MAX_SHARED = 3;
 /** Two in a row happens in nearly every game. */
 const MIN_CHAIN = 3;
+const MIN_TRUCE = 3;
 
 export function makeAwards({ circle, steps }: Recap): Award[] {
 	const awards: Award[] = [];
@@ -177,6 +182,18 @@ export function makeAwards({ circle, steps }: Recap): Award[] {
 		if (steps.length >= half) give('quiet', quietSurvivors);
 	} else if (lastQuiet >= half) {
 		give('quiet', [steps[lastQuiet].victim]);
+	}
+
+	// The longest row in the circle without a single kill. Early on that's nearly
+	// everyone, and when nobody has a kill at all it's no award.
+	let truce: number[] = [];
+	for (const start of everyone) {
+		const row = [...everyone.slice(start), ...everyone.slice(0, start)];
+		const end = row.findIndex((player) => score(player) > 0);
+		if (end > truce.length) truce = row.slice(0, end);
+	}
+	if (truce.length >= MIN_TRUCE && steps.length >= half) {
+		awards.push({ kind: 'truce', players: truce, count: truce.length });
 	}
 
 	const early = steps.filter((_, index) => index < half).map(({ victim }) => victim);

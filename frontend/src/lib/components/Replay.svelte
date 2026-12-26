@@ -71,7 +71,7 @@
 	);
 
 	const awardedTo = ({ kind, players }: Award) =>
-		kind === 'chain' ? players.map(name).join(' → ') : list(players.map(name));
+		kind === 'chain' || kind === 'truce' ? players.map(name).join(' → ') : list(players.map(name));
 
 	/** Long enough to read everything aloud. */
 	function duration(scene: Scene) {
