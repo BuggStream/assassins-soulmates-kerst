@@ -168,7 +168,7 @@ docker compose stop && tar -C ../kerst-backup-<date> --owner=10001 --group=10001
 4. **Write missions** together. Aim for at least two personal missions per moderator and some extra general ones, so there are spares to swap in.
 5. **Start** once the checklist is complete. Any moderator can do this. Players and missions are then locked.
 6. **Print the PDF**: A4, double-sided, **flip on long edge**, at **100% scale** (not "fit to page"). Print the first two pages as a test and check that front and back line up and carry the same code.
-7. **Cut the cards**, put each in an envelope and write its code on the outside. Keep the spares apart.
+7. **Cut the cards.** Both sides have cutting lines, so keep the side you don't want to read face down. Put each in an envelope and write its code on the outside. Keep the spares apart.
 8. **Hand out the envelopes** using the list of names and codes in the app.
 
 Preferably have someone who isn't playing do steps 6 and 7, since the PDF contains every mission and target.
@@ -180,7 +180,7 @@ Soulmates is optional and has a draw of its own, before or after the start of As
 1. **Choose the helpers.** The organiser ticks "Helpt bij Soulmates" for one or more moderators, possibly themselves. Helpers get an extra tab, "Soulmates". Everybody else plays, and that has to be an even number of at least 4: one helper more or less makes it even.
 2. **Think up codewords**, one for every pair. Add a few more: each extra one becomes a spare pair.
 3. **Draw.** The checklist shows what is missing. The draw locks the codewords, the helpers and the players. It doesn't look at who hunts whom.
-4. **Print the PDF** like the mission cards, cut the cards and put them in envelopes with their code on the outside. These codes start with `S-`, and the two cards of a pair have different ones. Keep the spare pairs apart; the tab lists their codes.
+4. **Print the PDF** like the mission cards. Cut the cards with the rules facing up, so you don't see the codewords, and put them in envelopes with their code on the outside. These codes start with `S-`, and the two cards of a pair have different ones. Keep the spare pairs apart; the tab lists their codes.
 5. **Hand out the envelopes** using the list of names and codes.
 6. **At the end**, collect the answer forms first. Then choose "Soulmates beëindigen" and follow [the steps to the scores](#the-scores-of-soulmates).
 
