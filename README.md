@@ -6,6 +6,36 @@ The app handles the setup (players, missions, the random draw and printable card
 
 The same group can play **Soulmates** alongside it: everybody secretly shares a codeword with one other player, and has to find them without the others noticing. The app draws the pairs and makes the cards. Guesses are written on paper forms, which moderators enter at the end. A big screen then reveals the scores step by step. See [Organising Soulmates](#organising-soulmates).
 
+## What it looks like
+
+![The scoreboard on a TV: "Oma Riet wint!" next to a circle of players, with the mission that Oma Riet had for Milan](docs/replay.png)
+
+*Once there is a winner, the scoreboard replays the whole game, mission by mission.*
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/missions.png" alt="A phone with a form for a new mission about Tante Els. Below it: there are 2 secret missions about you, which you don't get to see."></td>
+    <td width="67%"><img src="docs/cards.png" alt="Four printed cards: a mission, the name of the target, a codeword of Soulmates, and the rules of Soulmates"></td>
+  </tr>
+  <tr>
+    <td><b>Think up missions</b> with the other moderators, on your phone. The ones about you stay hidden.</td>
+    <td><b>Print the cards</b>: a mission with its target on the back, and a codeword with the rules of Soulmates on the back.</td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/scoreboard.png" alt="The scoreboard during a game: the players with the most kills, who is still in, who is out, and the rules"></td>
+    <td width="50%"><img src="docs/soulmates.png" alt="The finale of Soulmates: Bram and Noor win with 28 points, and Daan and Ruben are second with 24"></td>
+  </tr>
+  <tr>
+    <td><b>Follow the game</b> on a TV: who is still in, and who has the most kills.</td>
+    <td><b>Reveal the scores</b> of Soulmates step by step, up to the finale.</td>
+  </tr>
+</table>
+
+The game in these pictures is made up.
+
 ## How it works
 
 - Targets form one closed circle, so nobody ever draws themselves.
