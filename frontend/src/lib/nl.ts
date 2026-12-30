@@ -216,7 +216,7 @@ export const nl = {
 
 		printTitle: 'Kaarten printen',
 		printHow:
-			'Print op A4, dubbelzijdig, omslaan langs de lange zijde, op 100% (ware grootte). Schrijf de code van elke kaart op een envelop. Codes van Soulmates beginnen met S-. Houd de reserveparen apart.',
+			'Print op A4, dubbelzijdig, omslaan langs de lange zijde, op 100% (ware grootte). Knip met de speluitleg naar boven, dan zie je de codewoorden niet. Schrijf de code van elke kaart op een envelop. Codes van Soulmates beginnen met S-. Houd de reserveparen apart.',
 		fileName: 'soulmateskaarten.pdf',
 
 		pairsTitle: 'Wie hoort bij wie?',
@@ -401,7 +401,7 @@ export const nl = {
 		printWarning:
 			'Pas op: in de pdf staan alle missies en doelwitten. Laat iemand die niet meespeelt de kaarten printen en knippen.',
 		printHow:
-			'Print op A4, dubbelzijdig, omslaan langs de lange zijde, op 100% (ware grootte). Maak eerst een testprint van één vel. Schrijf de code van elke kaart op een envelop en bewaar de overige kaarten als reserve.',
+			'Print op A4, dubbelzijdig, omslaan langs de lange zijde, op 100% (ware grootte). Maak eerst een testprint van één vel. De kniplijnen staan op beide kanten: leg de kant die je niet wilt zien naar beneden. Schrijf de code van elke kaart op een envelop en bewaar de overige kaarten als reserve.',
 		download: 'Pdf downloaden',
 		downloadSubmit: 'Downloaden',
 		downloadConfirm: 'De pdf bevat alle missies en doelwitten. Toch downloaden?',

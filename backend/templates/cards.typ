@@ -13,7 +13,7 @@
 #let ink = rgb("#1d2b24")
 #let red = rgb("#a3222c")
 #let muted = rgb("#6b756f")
-#let cut-line = (paint: rgb("#a8b0ab"), thickness: 0.5pt, dash: "dashed")
+#let cut-line = (paint: muted, thickness: 1pt, dash: "dashed")
 
 #let mono = "DejaVu Sans Mono"
 #set page(paper: "a4", margin: (x: 10mm, y: 10.5mm))
@@ -129,18 +129,20 @@
   (mission-front, mission-back)
 }
 
-#let sheet(faces, stroke) = grid(
+// The lines are on both sides, so that whoever cuts the cards can keep the side
+// with the secrets face down.
+#let sheet(faces) = grid(
   columns: (card-width,) * columns-per-page,
   rows: (card-height,) * rows-per-page,
-  stroke: stroke,
+  stroke: cut-line,
   ..faces,
 )
 
 #for (index, group) in cards.chunks(per-page).enumerate() {
   if index > 0 { pagebreak() }
   let blanks = (none,) * (per-page - group.len())
-  sheet(group.map(front) + blanks, cut-line)
+  sheet(group.map(front) + blanks)
   pagebreak()
   let backs = group.map(back) + blanks
-  sheet(backs.chunks(columns-per-page).map(row => row.rev()).flatten(), none)
+  sheet(backs.chunks(columns-per-page).map(row => row.rev()).flatten())
 }
