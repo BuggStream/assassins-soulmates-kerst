@@ -256,3 +256,9 @@ cd frontend && npm run check && npm test
 GitHub Actions runs these for every pull request, and builds the image. See `.github/workflows/ci.yml`.
 
 The rules of the draws are in `backend/src/draft.rs` and `backend/src/soulmates.rs`, the scores of Soulmates are in `backend/src/scores.rs`, and everything about what a moderator may see is in `backend/src/visibility.rs`.
+
+## License
+
+Copyright (C) 2026 BuggStream. Licensed under the [GNU Affero General Public License, version 3](LICENSE). You may use, change and share this app. If you share it, or let others use a changed version over the internet, you must offer them the source code under the same license.
+
+The font Noto Emoji in `backend/fonts/` has [its own license](backend/fonts/NotoEmoji-OFL.txt).
